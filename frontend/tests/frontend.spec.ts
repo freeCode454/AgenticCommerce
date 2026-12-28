@@ -700,14 +700,18 @@ test('交付 ZIP 使用当前身份下载并显示接口错误', async ({ page }
 test('工作台自动重连达到上限后停止，可手动恢复', async ({ page }) => {
   const h = await setup(page, { status: 'running' })
   h.disconnect = true
-  await page.clock.install()
+  // Freeze before navigation so page loading cannot consume the first 1s backoff.
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'))
   await page.goto('/workbench/task-1')
   await ready(page)
   await expect.poll(() => h.wsConnections).toBe(1)
   for (const delay of [1000, 2000, 4000, 8000, 15000]) {
     await expect(page.getByText('连接中断，将定时刷新', { exact: true })).toBeVisible()
     const before = h.wsConnections
-    await page.clock.fastForward(delay + 150)
+    await page.clock.fastForward(delay - 1)
+    expect(h.wsConnections).toBe(before)
+    await page.clock.fastForward(1)
     await expect.poll(() => h.wsConnections).toBe(before + 1)
   }
   await expect(page.getByText('重连已暂停，正在定时刷新', { exact: true })).toBeVisible()
