@@ -67,8 +67,7 @@ async function check() {
 <template>
   <PageHeading
     title="审核中心"
-    description="把好内容发布前的每一道关，查看质量与合规建议。"
-    eyebrow="QUALITY & COMPLIANCE"
+    description="查看机器审核报告，跟进人工审核结果。"
   >
     <button class="btn btn-primary" @click="start">
       <AppIcon name="shield" :size="17" />
@@ -102,15 +101,15 @@ async function check() {
         </thead>
         <tbody>
           <tr v-for="report in list.items" :key="report.id">
-            <td>
+            <td data-label="商品 / 任务">
               <strong>{{ report.sku_name || report.sku_code || '独立文案检查' }}</strong>
               <small>{{ report.task_id || report.id }}</small>
             </td>
-            <td>
+            <td data-label="综合评分">
               <span class="score-value">{{ report.score }}</span>
               <span class="text-muted text-sm">/ 100</span>
             </td>
-            <td>
+            <td data-label="审核结果">
               <StatusBadge
                 :status="report.status || (report.passed ? 'passed' : 'rejected')"
               />
@@ -118,12 +117,20 @@ async function check() {
                 <StatusBadge :status="`human_${report.human_review.decision}`" />
               </small>
             </td>
-            <td>{{ dateText(report.create_time) }}</td>
-            <td>
-              <button class="text-button" @click="view(report)">
-                查看详情
-                <AppIcon name="arrow-right" :size="14" />
-              </button>
+            <td data-label="审核时间">{{ dateText(report.create_time) }}</td>
+            <td data-label="操作">
+              <div class="review-actions">
+                <button class="text-button" @click="view(report)">
+                  查看详情
+                </button>
+                <RouterLink
+                  v-if="report.task_id"
+                  class="text-button"
+                  :to="'/workbench/' + report.task_id + '?tab=review'"
+                >
+                  前往审核<AppIcon name="arrow-right" :size="14" />
+                </RouterLink>
+              </div>
             </td>
           </tr>
         </tbody>

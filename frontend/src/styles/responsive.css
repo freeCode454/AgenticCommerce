@@ -1,84 +1,11 @@
-@media (min-width: 1600px) {
-  .page-content {
-    padding: 38px 40px 20px;
-  }
-  .app-header {
-    padding-inline: 40px;
-  }
-  .login-story {
-    padding: 45px 70px 30px;
-  }
-  .story-heading {
-    margin-top: 75px;
-  }
-  .creative-canvas {
-    max-width: 540px;
-    margin-top: 40px;
-  }
-  .mini-copy-card {
-    right: 0;
-  }
-}
 @media (max-width: 1250px) {
-  .dashboard-columns {
-    grid-template-columns: minmax(0, 1fr) 230px;
-    gap: 18px;
-  }
-  .page-content {
-    padding: 27px 25px 18px;
-  }
-  .app-header {
-    padding-inline: 25px;
-  }
-  .metric {
-    padding: 17px 15px;
-  }
-  .metric-number {
-    font-size: 29px;
-  }
-  .welcome-copy h2 {
-    font-size: 20px;
-  }
-  .workflow-art {
-    gap: 8px;
-  }
-  .workflow-card {
-    width: 70px;
-    height: 95px;
-  }
-  .workflow-art > .app-icon {
-    width: 14px;
-  }
-  .launch-panel {
-    padding: 22px;
-  }
+  .metrics-grid { gap: 12px; }
+  .metric { padding: 17px 15px; }
+  .metric-number { font-size: 25px; }
   .products-grid,
   .media-grid,
   .three-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .login-story {
-    padding: 35px 35px 25px;
-  }
-  .story-heading h1 {
-    font-size: 41px;
-  }
-  .campaign-card {
-    width: 240px;
-    left: 15px;
-  }
-  .mini-copy-card {
-    width: 165px;
-    right: -3px;
-  }
-  .campaign-type {
-    font-size: 30px;
-  }
-  .login-form-side {
-    padding-inline: 35px;
-  }
-  .login-form-wrap h2 {
-    font-size: 25px;
   }
   .workbench-layout {
     grid-template-columns: 210px minmax(0, 1fr);
@@ -90,63 +17,15 @@
   }
 }
 @media (max-width: 1100px) {
-  .dashboard-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .dashboard-aside {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
-  }
-  .launch-panel h2 {
-    font-size: 23px;
-    line-height: 1.4;
-  }
-  .launch-panel h2 br {
-    display: none;
-  }
-  .launch-panel p {
-    margin: 10px 0 16px;
-  }
-  .brand-tip {
-    align-items: center;
-  }
-  .welcome-banner {
-    padding: 23px;
-  }
-  .workflow-art {
-    display: none;
-  }
-  .metrics-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .service-grid {
     grid-template-columns: 1fr;
   }
-  .login-story {
-    padding-inline: 30px;
-  }
-  .story-heading h1 {
-    font-size: 36px;
-  }
-  .mini-copy-card {
-    display: none;
-  }
-  .campaign-card {
-    left: 35px;
-    width: 275px;
-  }
-  .creative-canvas {
-    max-height: 310px;
-  }
-  .story-footer {
-    font-size: 12px;
-  }
-  .story-footer > span:last-child {
-    display: none;
-  }
 }
 @media (max-width: 1023px) {
+  :root { --header-height: 64px; }
+  .brand-row { padding-inline: 14px 6px; }
+  .brand-row .brand { gap: 6px; }
+  .brand-row .brand strong { font-size: 16px; }
   .sidebar {
     transform: translateX(-100%);
     transition: transform 0.2s ease;
@@ -172,12 +51,6 @@
   .breadcrumb {
     gap: 8px;
   }
-  .app-header {
-    height: 64px;
-  }
-  .page-content {
-    padding-top: 27px;
-  }
   .two-grid {
     gap: 17px;
   }
@@ -189,10 +62,8 @@
   }
 }
 @media (max-width: 767px) {
-  .app-header {
-    padding: 0 16px;
-    height: 64px;
-  }
+  :root { --header-height: 58px; --gutter: 16px; }
+  .app-header { gap: 8px; }
   .header-actions {
     gap: 10px;
   }
@@ -228,97 +99,21 @@
   .breadcrumb > .app-icon {
     display: none;
   }
-  .page-content {
-    padding: 23px 17px 12px;
-  }
-  .page-heading {
-    align-items: flex-start;
-    gap: 13px;
-    margin-bottom: 22px;
-  }
-  .page-heading h1 {
-    font-size: 25px;
-  }
-  .page-heading p {
-    font-size: 12px;
-  }
-  .eyebrow {
-    font-size: 12px;
-    margin-bottom: 8px;
-  }
-  .heading-actions {
-    max-width: 45%;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .heading-actions .btn {
-    padding: 8px 11px;
-    min-height: 38px;
-    font-size: 12px;
-  }
-  .heading-actions .btn .app-icon {
-    width: 15px;
-  }
-  .app-footer {
-    margin: 0 17px;
-    font-size: 12px;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding-bottom: 20px;
-  }
-  .app-footer > span:first-child {
-    font-size: 12px;
-    letter-spacing: 0.4px;
-  }
-  .welcome-banner {
-    padding: 21px;
-  }
-  .welcome-copy .overline {
-    font-size: 12px;
-    letter-spacing: 0.6px;
-  }
-  .welcome-copy h2 {
-    font-size: 21px;
-    line-height: 1.6;
-  }
-  .welcome-copy p {
-    font-size: 12px;
-    line-height: 1.9;
-  }
+  .page-content { padding-block: 20px 28px; }
+  .page-heading { align-items: stretch; flex-direction: column; gap: 14px; margin-bottom: 16px; }
+  .page-heading h1 { font-size: 23px; }
+  .page-heading p { font-size: 13px; }
+  .heading-actions { flex-wrap: wrap; gap: 8px; }
+  .heading-actions .btn { padding-inline: 10px; font-size: 14px; flex: 1; }
   .metrics-grid {
-    gap: 11px;
-    margin-bottom: 20px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
   }
-  .metric {
-    padding: 16px 13px;
-  }
-  .metric-top {
-    font-size: 12px;
-    gap: 3px;
-  }
-  .metric-icon {
-    width: 23px;
-    height: 23px;
-  }
-  .metric-icon .app-icon {
-    width: 14px;
-    height: 14px;
-  }
-  .metric-number {
-    font-size: 28px;
-    line-height: 1.5;
-  }
-  .metric p,
-  .metric-number small {
-    font-size: 12px;
-    line-height: 1.7;
-  }
-  .dashboard-columns {
-    gap: 18px;
-  }
-  .dashboard-aside {
-    grid-template-columns: 1fr;
-  }
+  .metric { padding: 14px; }
+  .metric-top { font-size: 13px; }
+  .metric-number { font-size: 24px; }
+  .metric-number small { font-size: 12px; }
   .panel-heading {
     padding: 18px 17px;
     gap: 10px;
@@ -330,10 +125,6 @@
   .data-table td,
   .data-table th {
     padding: 13px 15px;
-  }
-  .data-table .table-main {
-    min-width: 160px;
-    max-width: 240px;
   }
   .pagination {
     padding: 14px;
@@ -349,9 +140,6 @@
   .two-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 17px;
-  }
-  .product-cover .media-preview {
-    height: 230px;
   }
   .card {
     padding: 19px;
@@ -378,10 +166,7 @@
   .filter-bar > label {
     flex: 1;
   }
-  .search-input input {
-    width: 100%;
-    font-size: 14px;
-  }
+  .search-input input { width: 100%; }
   .notice {
     font-size: 12px;
     padding: 13px;
@@ -400,13 +185,14 @@
     border-radius: 12px;
   }
   .dialog-heading {
-    padding: 20px 19px 17px;
+    padding: 15px 17px 14px;
+    gap: 8px;
   }
   .dialog-heading h2 {
-    font-size: 21px;
+    font-size: 19px;
   }
   .dialog-body {
-    padding: 20px 19px;
+    padding: 16px 17px;
   }
   .dialog-footer {
     padding: 16px 19px;
@@ -487,12 +273,13 @@
   .result-body > .media-grid {
     grid-template-columns: 1fr;
   }
-  .result-tabs {
-    padding: 8px;
-  }
+  .result-tabs { gap: 0; padding-inline: 6px; }
   .result-tabs button {
-    padding-inline: 10px;
-    font-size: 12px;
+    flex: 1;
+    font-size: 13px;
+    padding: 10px 2px;
+    gap: 5px;
+    min-height: 48px;
   }
   .workbench-summary {
     padding: 16px;
@@ -515,75 +302,6 @@
   }
   .file-row {
     flex-wrap: wrap;
-  }
-  .login-page {
-    display: flex;
-    flex-direction: column;
-  }
-  .login-story {
-    min-height: 0;
-    padding: 27px 27px 30px;
-  }
-  .login-story .brand small {
-    font-size: 12px;
-  }
-  .story-heading {
-    margin-top: 29px;
-  }
-  .story-kicker {
-    font-size: 12px;
-  }
-  .story-heading h1 {
-    font-size: 32px;
-    line-height: 1.5;
-    margin-top: 14px;
-  }
-  .story-heading > p {
-    font-size: 13px;
-    margin-top: 15px;
-    line-height: 1.9;
-  }
-  .story-heading > p br {
-    display: initial;
-  }
-  .creative-canvas,
-  .story-footer {
-    display: none;
-  }
-  .login-form-side {
-    min-height: 570px;
-    padding: 34px 27px 76px;
-  }
-  .login-form-wrap {
-    max-width: 410px;
-    transform: none;
-  }
-  .welcome-mark {
-    display: none;
-  }
-  .login-form-wrap h2 {
-    font-size: 26px;
-  }
-  .login-subtitle {
-    font-size: 13px;
-  }
-  .login-form-wrap form {
-    margin-top: 27px;
-  }
-  .login-input {
-    height: 49px;
-  }
-  .login-input input {
-    font-size: 16px;
-  }
-  .login-help,
-  .login-security,
-  .login-copyright,
-  .login-options {
-    font-size: 12px;
-  }
-  .login-copyright {
-    bottom: 23px;
   }
   .empty-state {
     padding: 34px 20px;
@@ -620,11 +338,11 @@
 }
 @media (max-width: 767px) {
   .toolbar {
-    align-items: stretch;
+    align-items: flex-end;
     gap: 10px;
   }
   .toolbar > .filter-group {
-    flex: 1;
+    flex: 1 1 120px;
     flex-wrap: wrap;
   }
   .toolbar .filter-group select,
@@ -643,18 +361,7 @@
   .knowledge-layout {
     gap: 18px;
   }
-  .heading-actions {
-    flex-shrink: 1;
-  }
-  .heading-actions .btn {
-    white-space: normal;
-  }
-  .data-table {
-    min-width: 540px;
-  }
-  .data-table td {
-    max-width: 280px;
-  }
+  .heading-actions .btn { white-space: normal; }
   .result-tabs button {
     flex-shrink: 0;
   }
@@ -673,4 +380,96 @@
   .btn {
     max-width: 100%;
   }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .btn, .btn-sm, .icon-button, .text-button, .nav-item, .result-tabs button,
+  .search-input, .form-input, .input, .select, .form-select { min-height: 44px; }
+  .icon-button { width: 44px; }
+  .spec-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) 44px; }
+  .dialog-footer { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+}
+@media (max-height: 520px) {
+  .app-dialog[open] { display: block; overflow-y: auto; }
+  .dialog-body { overflow: visible; }
+}
+@media (max-height: 790px) and (min-width: 1024px) and (pointer: fine) {
+  .sidebar-nav { padding-block: 15px; }
+  .sidebar-nav section + section { margin-top: 13px; }
+  .nav-item { min-height: 38px; padding-block: 6px; }
+}
+@media (max-width: 1120px) {
+  .products-list .product-info { grid-template-columns: minmax(0, 1fr) auto; }
+  .products-list .product-specs { display: none; }
+  .status-filters button { padding-inline: 8px; }
+}
+@media (max-width: 767px) {
+  .product-toolbar { gap: 10px; }
+  .product-toolbar .filter-bar { display: contents; }
+  .product-toolbar .filter-bar .search-input { flex: 1 1 100%; }
+  .product-toolbar .filter-bar .select { flex: 1; max-width: 52%; }
+  .product-toolbar .row { gap: 5px; }
+  .view-switch .icon-button { width: 44px; min-height: 44px; }
+  .chosen-products button { min-height: 44px; }
+  .status-filters button, .task-id summary { min-height: 32px; }
+  .heading-actions .btn, .dialog-footer .btn { min-height: 44px; }
+  .products-list .product-card { gap: 12px; padding: 14px; align-items: flex-start; }
+  .products-list .product-cover { width: 56px; }
+  .products-list .product-info { display: flex; align-items: stretch; gap: 10px; }
+  .products-list .product-actions { gap: 3px; }
+  .products-list .product-create { padding-inline: 6px; gap: 4px; }
+  .products-list .product-info h2 { font-size: 14px; }
+  .data-table, .data-table tbody, .data-table tr, .data-table td {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+  }
+  .data-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .data-table tr { padding: 16px; }
+  .data-table tbody tr + tr { border-top: 1px solid var(--border); }
+  .data-table td, .data-table .table-main {
+    border: none;
+    min-width: 0;
+    max-width: 100%;
+    padding: 5px 0;
+  }
+  .data-table td:first-child {
+    font-size: 15px;
+    color: var(--text-main);
+    padding-top: 0;
+    padding-bottom: 10px;
+  }
+  .data-table td:not(:first-child) {
+    padding-left: 90px;
+    position: relative;
+  }
+  .data-table td:not(:first-child)::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    font-size: 13px;
+    position: absolute;
+    left: 0;
+    top: 6px;
+  }
+  .data-table td:has(.text-button)::before { top: 16px; }
+  .data-table td .text-button { text-align: left; max-width: 100%; }
+  .review-actions { gap: 10px; }
+  .pagination { align-items: center; gap: 8px; }
+  .pagination button.btn-sm { padding-inline: 8px; gap: 4px; }
+  .pagination .btn .app-icon { display: none; }
+  .toolbar .btn { min-height: 44px; }
+  .result-tabs button { flex-shrink: 1; }
+  .header-actions { gap: 5px; }
+}
+@media (max-width: 374px) {
+  .products-list .product-cover { width: 46px; }
+  .products-list .product-card { gap: 8px; padding: 12px; }
+  .copy-card-footer .row { gap: 5px; }
+  .copy-card-footer .btn { padding-inline: 7px; }
 }

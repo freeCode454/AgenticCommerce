@@ -25,8 +25,7 @@ function viewRecord(record: OperationLog) {
 <template>
   <PageHeading
     title="用量与费用"
-    description="从真实执行记录，了解工作空间的模型用量。"
-    eyebrow="USAGE & COST"
+    description="查看模型用量、预估费用和操作记录。"
   >
     <button class="btn btn-secondary" :disabled="loading || list.loading" @click="refresh">
       <AppIcon name="refresh" :size="16" />
@@ -127,16 +126,16 @@ function viewRecord(record: OperationLog) {
         </thead>
         <tbody>
           <tr v-for="log in list.items" :key="log.id">
-            <td>{{ log.user_name || log.user_id || '未记录' }}</td>
-            <td>
+            <td data-label="操作人">{{ log.user_name || log.user_id || '未记录' }}</td>
+            <td data-label="操作">
               <span class="code-pill">{{ log.action }}</span>
             </td>
-            <td>
+            <td data-label="对象">
               {{ log.target_type || '—' }}
               <small>{{ log.target_id }}</small>
             </td>
-            <td>{{ dateText(log.create_time) }}</td>
-            <td>
+            <td data-label="时间">{{ dateText(log.create_time) }}</td>
+            <td data-label="详情">
               <button class="text-button" @click="viewRecord(log)">
                 查看详情
                 <AppIcon name="arrow-right" :size="14" />

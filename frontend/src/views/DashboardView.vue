@@ -1,260 +1,180 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import client from '@/api/client'
-import type { Task, CostSummary, ApiResponse, PageData } from '@/types'
+import { useResource } from '@/composables/useResource'
+import type { Task, Sku, Asset, CostSummary, PageData } from '@/types'
 import { dateText, moneyText, numberText, platformText } from '@/utils/format'
+import { assetKind } from '@/utils/assetKind'
 import PageHeading from '@/components/ui/PageHeading.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PageState from '@/components/ui/PageState.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import TaskCreateDialog from '@/components/ui/TaskCreateDialog.vue'
-const router = useRouter(),
-  showCreate = ref(false),
-  loading = ref(true),
-  tasks = ref<Task[]>([]),
-  tasksError = ref('')
-const counts = ref<{
-  sku?: number
-  tasks?: number
-  assets?: number
-  cost?: number
-}>({})
-const errors = ref(false)
-let controller: AbortController | undefined,
-  sequence = 0
-const greeting = computed(() => {
-  const hour = new Date().getHours()
-  return hour < 12 ? '上午好，创作团队。' : hour < 18 ? '下午好，创作团队。' : '晚上好，创作团队。'
-})
-async function load() {
-  const id = ++sequence
-  controller?.abort()
-  controller = new AbortController()
-  loading.value = true
-  errors.value = false
-  tasksError.value = ''
-  const config = { signal: controller.signal }
-  const results = await Promise.allSettled([
-    client.get<ApiResponse<PageData<Task>>>('/tasks', {
-      ...config,
-      params: { page: 1, page_size: 5 },
-    }),
-    client.get<ApiResponse<PageData<unknown>>>('/skus', {
-      ...config,
-      params: { page: 1, page_size: 1 },
-    }),
-    client.get<ApiResponse<PageData<unknown>>>('/assets', {
-      ...config,
-      params: { page: 1, page_size: 1 },
-    }),
-    client.get<ApiResponse<CostSummary>>('/audit/costs', config),
-  ])
-  if (id !== sequence) return
-  const [task, sku, asset, cost] = results
-  counts.value = {
-    tasks: task.status === 'fulfilled' ? task.value.data.data.total : undefined,
-    sku: sku.status === 'fulfilled' ? sku.value.data.data.total : undefined,
-    assets: asset.status === 'fulfilled' ? asset.value.data.data.total : undefined,
-    cost: cost.status === 'fulfilled' ? cost.value.data.data.total_cost_usd : undefined,
-  }
-  if (task.status === 'fulfilled') tasks.value = task.value.data.data.items
-  else tasksError.value = '任务列表暂不可用，请重新加载。'
-  errors.value = results.some((result) => result.status === 'rejected')
-  loading.value = false
+import MediaPreview from '@/components/ui/MediaPreview.vue'
+import AssetPreviewDialog from '@/components/ui/AssetPreviewDialog.vue'
+import MetricArt from '@/components/ui/MetricArt.vue'
+import TaskDistribution from '@/components/ui/TaskDistribution.vue'
+
+const router = useRouter()
+const showCreate = ref(false)
+const selected = ref<Asset | null>(null)
+const today = new Intl.DateTimeFormat('zh-CN', {
+  month: 'long', day: 'numeric', weekday: 'long',
+}).format(new Date())
+const tasks = useResource<PageData<Task>>('/tasks?page=1&page_size=5')
+const products = useResource<PageData<Sku>>('/skus?page=1&page_size=12')
+const assets = useResource<PageData<Asset>>('/assets?page=1&page_size=4')
+const cost = useResource<CostSummary>('/audit/costs')
+const sources = [tasks, products, assets, cost]
+const unavailable = computed(() => sources.filter((source) => source.error.value))
+const loading = computed(() => sources.some((source) => source.loading.value))
+function refresh() {
+  for (const source of sources) void source.reload()
 }
-onMounted(load)
-onUnmounted(() => {
-  ++sequence
-  controller?.abort()
-})
+const photos = computed(() => new Map(products.data.value?.items.map((sku) => [sku.id, sku.images?.[0]])))
+const recentTasks = computed(() => tasks.data.value?.items || [])
+const recentAssets = computed(() => assets.data.value?.items || [])
+const metrics = computed(() => [
+  { label: '商品总数', value: products.data.value?.total, unit: '件', path: '/skus', art: 'box', source: products },
+  { label: '生成任务', value: tasks.data.value?.total, unit: '项', path: '/tasks', art: 'layers', source: tasks },
+  { label: '已生成素材', value: assets.data.value?.total, unit: '份', path: '/assets', art: 'image', source: assets },
+  { label: '累计预估费用', value: cost.data.value?.total_cost_usd, unit: '', path: '/audit', art: 'wallet', source: cost },
+])
+const shortcuts = [
+  { name: '新建批次', path: '/batches?new=1', icon: 'grid' },
+  { name: '审核中心', path: '/compliance', icon: 'shield' },
+  { name: '交付中心', path: '/packages', icon: 'download' },
+  { name: '品牌知识库', path: '/knowledge', icon: 'book' },
+]
 </script>
 <template>
-  <PageHeading :title="greeting" description="把创作交给 AI，把时间留给更好的生意。">
+  <PageHeading title="工作台">
+    <template #context>
+      <span class="dashboard-date"><AppIcon name="calendar" :size="16" />{{ today }}</span>
+    </template>
+    <RouterLink class="btn btn-secondary" to="/skus?new=1">
+      <AppIcon name="box" :size="17" />录入商品
+    </RouterLink>
     <button class="btn btn-primary" @click="showCreate = true">
-      <AppIcon name="plus" :size="17" />
-      新建生成任务
+      <AppIcon name="plus" :size="18" />新建生成任务
     </button>
   </PageHeading>
-  <section class="welcome-banner">
-    <div class="welcome-copy">
-      <span class="overline">FROM PRODUCT TO POSSIBILITY</span>
-      <h2>好商品，值得被更多人看见。</h2>
-      <p>从一份商品资料开始，让文案、图片与视频有序发生。</p>
-      <RouterLink class="text-button" to="/skus?new=1">
-        录入商品，开启新创作
-        <AppIcon name="arrow-right" :size="15" />
-      </RouterLink>
-    </div>
-    <div class="workflow-art" aria-hidden="true">
-      <div class="workflow-card">
-        <AppIcon name="box" :size="26" />
-        <span>商品资料</span>
-      </div>
-      <AppIcon name="arrow-right" :size="17" />
-      <div class="workflow-card dark">
-        <AppIcon name="spark" :size="28" />
-        <span>AI 创作</span>
-      </div>
-      <AppIcon name="arrow-right" :size="17" />
-      <div class="workflow-card">
-        <AppIcon name="shield" :size="26" />
-        <span>审核交付</span>
-      </div>
-    </div>
-  </section>
-  <div v-if="errors" class="notice notice-warning">
+  <div v-if="unavailable.length" class="notice notice-warning" role="alert">
     <AppIcon name="warning" />
     <span>部分数据暂不可用，已保留可用内容。</span>
-    <button class="text-button" @click="load">重新加载</button>
+    <button class="text-button" :disabled="loading" @click="refresh">重新加载</button>
   </div>
-  <section class="metrics-grid" aria-label="工作空间真实数据">
-    <article
-      v-for="metric in [
-        {
-          label: '商品总数',
-          value: counts.sku,
-          unit: '件',
-          icon: 'box',
-          description: '已录入的商品资料',
-        },
-        {
-          label: '生成任务',
-          value: counts.tasks,
-          unit: '项',
-          icon: 'layers',
-          description: '当前工作空间的全部任务',
-        },
-        {
-          label: '已生成素材',
-          value: counts.assets,
-          unit: '份',
-          icon: 'image',
-          description: '文案以外的图片与视频',
-        },
-      ]"
-      :key="metric.label"
+  <section class="metrics-grid" aria-label="工作空间概览">
+    <RouterLink
+      v-for="metric in metrics"
+      :key="metric.path"
       class="metric"
+      :class="{ 'metric-long': metric.value != null && (metric.unit ? numberText(metric.value) : moneyText(metric.value)).length > 8 }"
+      :to="metric.path"
     >
-      <div class="metric-top">
-        <span>{{ metric.label }}</span>
-        <span class="metric-icon"><AppIcon :name="metric.icon" :size="17" /></span>
+      <MetricArt :name="metric.art" />
+      <div class="metric-top">{{ metric.label }}</div>
+      <div class="metric-number" :aria-busy="metric.source.loading.value">
+        <template v-if="metric.source.loading.value">—</template>
+        <span v-else-if="metric.source.error.value || metric.value == null" class="metric-unavailable">暂不可用</span>
+        <template v-else>
+          {{ metric.unit ? numberText(metric.value) : moneyText(metric.value) }}
+          <small v-if="metric.unit">{{ metric.unit }}</small>
+        </template>
       </div>
-      <div class="metric-number">
-        {{ loading ? '—' : numberText(metric.value) }}
-        <small v-if="metric.value !== undefined">{{ metric.unit }}</small>
-      </div>
-      <p>{{ metric.description }}</p>
-    </article>
-    <article class="metric metric-cost">
-      <div class="metric-top">
-        <span>累计预估费用</span>
-        <span class="metric-icon"><AppIcon name="chart" :size="17" /></span>
-      </div>
-      <div class="metric-number">
-        {{ loading ? '—' : moneyText(counts.cost) }}
-      </div>
-      <p>USD · 根据节点执行记录汇总</p>
-    </article>
+    </RouterLink>
   </section>
   <div class="dashboard-columns">
-    <section class="panel">
+    <section class="panel recent-tasks">
       <header class="panel-heading">
-        <div>
-          <h2>最近的创作</h2>
-          <p>每一步进展，都在这里。</p>
+        <h2>最近任务</h2>
+        <div class="row">
+          <button class="icon-button" aria-label="刷新工作台" title="刷新工作台" :disabled="loading" @click="refresh">
+            <AppIcon name="refresh" :size="16" />
+          </button>
+          <RouterLink class="text-button" to="/tasks">全部任务<AppIcon name="arrow-right" :size="15" /></RouterLink>
         </div>
-        <RouterLink class="text-button" to="/tasks">
-          全部任务
-          <AppIcon name="arrow-right" :size="14" />
-        </RouterLink>
       </header>
       <PageState
-        :loading="loading"
-        :error="tasksError"
-        :empty="!tasks.length"
-        title="你的第一份创作，从这里开始"
-        description="先录入商品资料，再创建生成任务。"
-        @retry="load"
+        :loading="tasks.loading.value"
+        :error="tasks.error.value"
+        :error-code="tasks.errorCode.value"
+        :empty="!recentTasks.length"
+        title="还没有生成任务"
+        :description="products.data.value?.total === 0 ? '先录入商品资料，再生成英文文案、图片和视频。' : '选择已有商品，生成英文文案、图片和视频。'"
+        @retry="tasks.reload()"
       >
         <template #action>
-          <button v-if="(counts.sku || 0) > 0" class="btn btn-primary" @click="showCreate = true">
-            <AppIcon name="plus" :size="16" />
-            创建第一个生成任务
-          </button>
-          <RouterLink v-else class="btn btn-primary" to="/skus?new=1">
-            <AppIcon name="plus" :size="16" />
-            录入第一个商品
-          </RouterLink>
+          <RouterLink v-if="products.data.value?.total === 0" class="btn btn-secondary" to="/skus?new=1">录入第一个商品</RouterLink>
+          <button v-else class="btn btn-secondary" @click="showCreate = true">选择商品</button>
         </template>
-        <div class="table-scroll">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>商品 / 任务</th>
-                <th>目标平台</th>
-                <th>状态</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="task in tasks" :key="task.id">
-                <td class="table-main">
-                  <strong>{{ task.sku_name || '未命名商品' }}</strong>
-                  <small>{{ task.sku_code || task.id }} · {{ dateText(task.create_time) }}</small>
-                </td>
-                <td>
-                  <span class="platform-tag">{{ platformText(task.config?.platform) }}</span>
-                </td>
-                <td><StatusBadge :status="task.status" /></td>
-                <td>
-                  <RouterLink
-                    :to="`/workbench/${task.id}`"
-                    class="icon-button"
-                    :aria-label="`查看${task.sku_name || '任务'}`"
-                  >
-                    <AppIcon name="chevron-right" :size="17" />
-                  </RouterLink>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="recent-heading" aria-hidden="true">
+          <span>商品信息</span><span>目标平台</span><span>创建时间</span><span>任务状态</span>
         </div>
+        <RouterLink
+          v-for="task in recentTasks"
+          :key="task.id"
+          class="recent-row"
+          :to="'/workbench/' + task.id"
+        >
+          <span class="product-thumb">
+            <MediaPreview :src="photos.get(task.sku_id)" alt="" compact />
+          </span>
+          <div class="recent-name">
+            <strong :title="task.sku_name">{{ task.sku_name || '未命名商品' }}</strong>
+            <span>{{ task.sku_code || task.sku_id }}</span>
+          </div>
+          <span class="recent-platform">{{ platformText(task.config?.platform) }}</span>
+          <time class="recent-time" :datetime="task.create_time">{{ dateText(task.create_time) }}</time>
+          <StatusBadge :status="task.status" />
+          <AppIcon name="chevron-right" :size="16" />
+        </RouterLink>
       </PageState>
     </section>
-    <aside class="dashboard-aside stack">
-      <section class="launch-panel">
-        <span class="overline">
-          <AppIcon name="spark" :size="18" />
-          LET'S CREATE
-        </span>
-        <h2>
-          下一个好内容，
-          <br />
-          从这里开始。
-        </h2>
-        <p>选择真实商品，让 AI 成为你的创作伙伴。</p>
-        <button class="btn btn-lime" @click="showCreate = true">
-          创建新任务
-          <AppIcon name="arrow-right" :size="16" />
-        </button>
-      </section>
-      <section class="brand-tip">
-        <AppIcon name="book" :size="23" />
+    <aside class="dashboard-aside">
+      <TaskDistribution
+        :tasks="recentTasks"
+        :loading="tasks.loading.value"
+        :error="Boolean(tasks.error.value)"
+      />
+      <section class="panel shortcuts">
+        <h2>快捷操作</h2>
         <div>
-          <h3>先让 AI 了解你的品牌</h3>
-          <p>加入品牌规范，让每次创作更像你。</p>
-          <RouterLink class="text-button" to="/knowledge">
-            完善知识库
-            <AppIcon name="arrow-right" :size="14" />
+          <RouterLink v-for="action in shortcuts" :key="action.path" :to="action.path">
+            <AppIcon :name="action.icon" :size="19" />{{ action.name }}
           </RouterLink>
         </div>
       </section>
     </aside>
   </div>
+  <section class="panel recent-assets">
+    <header class="panel-heading">
+      <h2>最新素材</h2>
+      <RouterLink class="text-button" to="/assets">全部素材<AppIcon name="arrow-right" :size="15" /></RouterLink>
+    </header>
+    <PageState
+      :loading="assets.loading.value"
+      :error="assets.error.value"
+      :error-code="assets.errorCode.value"
+      :empty="!recentAssets.length"
+      title="暂无素材"
+      description="任务产出的图片和视频会自动显示在这里。"
+      icon="image"
+      @retry="assets.reload()"
+    >
+      <div class="recent-gallery">
+        <button v-for="asset in recentAssets" :key="asset.id" @click="selected = asset">
+          <MediaPreview :src="asset.url" :type="asset.type" compact alt="" />
+          <span><AppIcon :name="asset.type === 'video' ? 'video' : 'image'" :size="14" />{{ asset.is_mock ? '示例 · ' : '' }}{{ assetKind(asset) }}</span>
+          <strong>{{ asset.sku_name || asset.sku_code || assetKind(asset) }}</strong>
+        </button>
+      </div>
+    </PageState>
+  </section>
+  <AssetPreviewDialog v-if="selected" :selected="selected" @close="selected = null" />
   <TaskCreateDialog
     v-if="showCreate"
     v-model="showCreate"
-    @created="router.push(`/workbench/${$event}`)"
+    @created="router.push('/workbench/' + $event)"
   />
 </template>

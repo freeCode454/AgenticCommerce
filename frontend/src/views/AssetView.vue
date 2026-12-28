@@ -1,43 +1,37 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useCollection } from '@/composables/useCollection'
-import { dateText, safeUrl } from '@/utils/format'
+import { dateText } from '@/utils/format'
 import type { Asset } from '@/types'
 import PageHeading from '@/components/ui/PageHeading.vue'
 import PageState from '@/components/ui/PageState.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import MediaPreview from '@/components/ui/MediaPreview.vue'
-import AppDialog from '@/components/ui/AppDialog.vue'
+import AssetPreviewDialog from '@/components/ui/AssetPreviewDialog.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
-import ArchiveDownload from '@/components/ui/ArchiveDownload.vue'
-import { archivePath } from '@/utils/archive'
-const list = useCollection<Asset>('/assets', 12, { type: '', sub_type: '' }),
-  selected = ref<Asset | null>(null),
-  downloadFailure = ref(''),
-  open = ref(false)
-function view(asset: Asset) {
-  selected.value = asset
-  downloadFailure.value = ''
-  open.value = true
-}
-function kind(asset: Asset) {
-  return (
-    (
-      {
-        main: '商品主图',
-        scene: '场景图',
-        detail: '细节图',
-        product_showcase: '展示视频',
-      } as Record<string, string>
-    )[asset.sub_type || ''] || (asset.type === 'video' ? '视频' : '图片')
-  )
+import { assetKind as kind } from '@/utils/assetKind'
+const type = useRoute().query.type
+const list = useCollection<Asset>('/assets', 12, {
+  type: type === 'image' || type === 'video' ? type : '',
+  sub_type: '',
+})
+const selected = ref<Asset | null>(null)
+const views = computed(() => [
+  { key: 'main', title: '商品主图', type: 'image' },
+  { key: 'scene', title: '场景图', type: 'image' },
+  { key: 'detail', title: '细节图', type: 'image' },
+  { key: 'product_showcase', title: '展示视频', type: 'video' },
+].filter((view) => !list.params.type || view.type === list.params.type))
+function changeType() {
+  if (!views.value.some((view) => view.key === list.params.sub_type)) list.params.sub_type = ''
+  void list.reload(true)
 }
 </script>
 <template>
   <PageHeading
     title="素材库"
-    description="每一次创作，都在这里积累为品牌资产。"
-    eyebrow="CONTENT LIBRARY"
+    description="按类型和视角查找图片与视频，预览或下载原文件。"
   />
   <div class="toolbar">
     <div class="filter-group">
@@ -46,7 +40,7 @@ function kind(asset: Asset) {
         id="asset-type"
         v-model="list.params.type"
         class="form-select"
-        @change="list.reload(true)"
+        @change="changeType"
       >
         <option value="">全部类型</option>
         <option value="image">图片</option>
@@ -62,10 +56,7 @@ function kind(asset: Asset) {
         @change="list.reload(true)"
       >
         <option value="">全部视角</option>
-        <option value="main">商品主图</option>
-        <option value="scene">场景图</option>
-        <option value="detail">细节图</option>
-        <option value="product_showcase">展示视频</option>
+        <option v-for="view in views" :key="view.key" :value="view.key">{{ view.title }}</option>
       </select>
     </div>
     <button class="btn btn-secondary" :disabled="list.loading" @click="list.reload()">
@@ -98,7 +89,7 @@ function kind(asset: Asset) {
             {{ asset.sku_code || asset.sku_id }} ·
             {{ dateText(asset.create_time) }}
           </p>
-          <button class="text-button mt-3" @click="view(asset)">
+          <button class="text-button mt-3" @click="selected = asset">
             查看素材
             <AppIcon name="arrow-right" :size="14" />
           </button>
@@ -114,70 +105,5 @@ function kind(asset: Asset) {
     :loading="list.loading"
     :has-more="list.hasMore"
   />
-  <AppDialog v-model="open" title="素材预览" wide>
-    <template v-if="selected">
-      <div class="media-full">
-        <MediaPreview
-          :src="selected.url"
-          :type="selected.type"
-          :alt="selected.sku_name || '素材预览'"
-          controls
-        />
-      </div>
-      <dl class="details-list">
-        <div>
-          <dt>关联商品</dt>
-          <dd>{{ selected.sku_name || '—' }}</dd>
-        </div>
-        <div>
-          <dt>素材类型</dt>
-          <dd>{{ kind(selected) }}</dd>
-        </div>
-        <div>
-          <dt>生成时间</dt>
-          <dd>{{ dateText(selected.create_time) }}</dd>
-        </div>
-        <div>
-          <dt>素材 ID</dt>
-          <dd>{{ selected.id }}</dd>
-        </div>
-      </dl>
-      <p v-if="selected.is_mock" class="notice notice-warning mt-4">
-        这是一条后端标记的示例素材，请核实后再用于交付。
-      </p>
-      <p v-if="selected.archive_status === 'pending'" class="notice mt-4">正在归档素材。</p>
-      <p v-if="selected.archive_error" class="notice notice-warning mt-4">
-        {{ selected.archive_error }}{{ selected.archive_status === 'retrying' ? '，系统会自动重试。' : '。' }}
-      </p>
-    </template>
-    <template #footer>
-      <span v-if="downloadFailure" class="notice notice-danger" role="alert">{{ downloadFailure }}</span>
-      <RouterLink
-        v-if="selected?.task_id"
-        class="btn btn-secondary"
-        :to="`/workbench/${selected.task_id}`"
-        @click="open = false"
-      >
-        查看任务
-      </RouterLink>
-      <ArchiveDownload
-        v-if="archivePath(selected?.url)"
-        :url="selected?.url"
-        class="btn btn-primary"
-        @error="downloadFailure = $event"
-      >
-        下载原文件
-      </ArchiveDownload>
-      <a
-        v-else-if="safeUrl(selected?.url)"
-        class="btn btn-primary"
-        :href="safeUrl(selected?.url)"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        打开原文件
-        <AppIcon name="external" :size="15" />
-      </a>
-    </template>
-  </AppDialog>
+  <AssetPreviewDialog v-if="selected" :selected="selected" @close="selected = null" />
 </template>

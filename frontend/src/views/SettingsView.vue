@@ -33,8 +33,7 @@ const services = [
 <template>
   <PageHeading
     title="工作空间设置"
-    description="查看当前身份、服务状态与品牌资源。"
-    eyebrow="WORKSPACE SETTINGS"
+    description="查看当前账号、工作空间和服务连接状态。"
   >
     <button class="btn btn-secondary" :disabled="loading" @click="reload()">
       <AppIcon name="refresh" :size="16" />

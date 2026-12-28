@@ -36,8 +36,7 @@ function viewRecord(record: Listing) {
 <template>
   <PageHeading
     title="刊登准备"
-    description="在内容与渠道之间，做好最后一步准备。"
-    eyebrow="PUBLISHING PREPARATION"
+    description="查看平台接入进度和本地刊登记录。"
   >
     <button class="btn btn-primary" disabled>
       <AppIcon name="globe" :size="17" />
@@ -103,14 +102,14 @@ function viewRecord(record: Listing) {
         </thead>
         <tbody>
           <tr v-for="item in list.items" :key="item.id">
-            <td>
+            <td data-label="商品">
               <strong>{{ item.sku_name || '未命名商品' }}</strong>
               <small>{{ item.sku_code }}</small>
             </td>
-            <td>{{ platformText(item.platform) }}</td>
-            <td><span class="badge badge-neutral">已登记（本地记录）</span></td>
-            <td>{{ dateText(item.create_time) }}</td>
-            <td>
+            <td data-label="目标平台">{{ platformText(item.platform) }}</td>
+            <td data-label="记录状态"><span class="badge badge-neutral">已登记（本地记录）</span></td>
+            <td data-label="登记时间">{{ dateText(item.create_time) }}</td>
+            <td data-label="操作">
               <button class="text-button" @click="viewRecord(item)">
                 查看记录
                 <AppIcon name="arrow-right" :size="14" />

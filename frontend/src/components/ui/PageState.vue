@@ -38,7 +38,7 @@ defineEmits<{ retry: [] }>()
     </span>
     <h2>{{ errorCode === 403 ? '暂无访问权限' : '暂时无法加载' }}</h2>
     <p>{{ error }}</p>
-    <button v-if="errorCode !== 403" class="btn btn-secondary" @click="$emit('retry')">
+    <button v-if="errorCode !== 403" type="button" class="btn btn-secondary" @click="$emit('retry')">
       <AppIcon name="refresh" :size="16" />
       重新加载
     </button>

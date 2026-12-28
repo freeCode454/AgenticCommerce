@@ -17,6 +17,8 @@ const route = useRoute(),
   router = useRouter(),
   ui = useUiStore(),
   list = useCollection<Sku>('/skus', 9)
+const compact = ref(localStorage.getItem('ac-product-view') === 'list')
+watch(compact, (value) => localStorage.setItem('ac-product-view', value ? 'list' : 'cards'))
 const query = ref(''),
   category = ref(''),
   showForm = ref(false),
@@ -35,16 +37,19 @@ const form = ref({
   }),
   specs = ref<{ key: string; value: string }[]>([])
 let debounce: ReturnType<typeof setTimeout> | undefined
-watch(query, () => {
+function resetFilters() {
+  query.value = ''
+  category.value = ''
+}
+watch([query, category], ([term, type], [, previousType]) => {
   clearTimeout(debounce)
-  debounce = setTimeout(() => {
-    list.params.q = query.value.trim() || undefined
+  const apply = () => {
+    list.params.q = term.trim() || undefined
+    list.params.category = type || undefined
     void list.reload(true)
-  }, 300)
-})
-watch(category, () => {
-  list.params.category = category.value || undefined
-  void list.reload(true)
+  }
+  if (type !== previousType || !term) apply()
+  else debounce = setTimeout(apply, 300)
 })
 onUnmounted(() => clearTimeout(debounce))
 function open(sku?: Sku) {
@@ -201,13 +206,13 @@ function create(sku: Sku) {
 }
 </script>
 <template>
-  <PageHeading title="商品资料" description="每个好创意，都从真实的商品信息开始。">
+  <PageHeading title="商品资料" description="管理商品信息、规格与参考图，选择商品创建生成任务。">
     <button class="btn btn-primary" @click="open()">
       <AppIcon name="plus" :size="17" />
       录入新商品
     </button>
   </PageHeading>
-  <div class="section-toolbar">
+  <div class="section-toolbar product-toolbar">
     <div class="filter-bar">
       <div class="search-input">
         <AppIcon name="search" :size="18" />
@@ -225,31 +230,46 @@ function create(sku: Sku) {
         <option>家居生活</option>
       </select>
     </div>
-    <button class="btn btn-secondary btn-sm" :disabled="list.loading" @click="list.reload()">
-      <AppIcon name="refresh" :size="16" />
-      刷新
-    </button>
+    <div class="row">
+      <button class="icon-button" title="刷新商品" aria-label="刷新" :disabled="list.loading" @click="list.reload()">
+        <AppIcon name="refresh" :size="17" />
+      </button>
+      <div class="view-switch" role="group" aria-label="商品展示方式">
+        <button class="icon-button" aria-label="卡片视图" title="卡片视图" :aria-pressed="!compact" @click="compact = false">
+          <AppIcon name="grid" :size="17" />
+        </button>
+        <button class="icon-button" aria-label="列表视图" title="列表视图" :aria-pressed="compact" @click="compact = true">
+          <AppIcon name="list" :size="19" />
+        </button>
+      </div>
+    </div>
   </div>
   <PageState
     :loading="list.loading"
     :error="list.error"
     :error-code="list.errorCode"
     :empty="!list.items.length"
-    title="还没有相关商品"
-    description="录入商品的名称、规格与参考图，为内容创作做好准备。"
+    :title="query || category ? '没有匹配的商品' : '还没有商品资料'"
+    :description="query || category ? '换个关键词，或清除筛选条件。' : '录入名称、规格和参考图后，就能创建生成任务。'"
     icon="box"
     @retry="list.reload()"
   >
-    <template #action><button class="btn btn-primary" @click="open()">录入商品</button></template>
-    <div class="products-grid">
+    <template #action>
+      <button v-if="query || category" class="btn btn-secondary" @click="resetFilters">清除筛选</button>
+      <button v-else class="btn btn-primary" @click="open()">录入商品</button>
+    </template>
+    <div class="products-grid" :class="{ 'products-list': compact }">
       <article v-for="sku in list.items" :key="sku.id" class="product-card">
         <div class="product-cover">
-          <MediaPreview :src="sku.images?.[0]" :alt="sku.name" />
+          <MediaPreview :src="sku.images?.[0]" :alt="sku.name" :compact="compact" />
           <span class="category-tag">{{ sku.category || '未分类' }}</span>
         </div>
         <div class="product-info">
-          <span class="code-pill">{{ sku.code }}</span>
-          <h2>{{ sku.name }}</h2>
+          <div class="product-meta">
+            <h2 :title="sku.name">{{ sku.name }}</h2>
+            <span class="code-pill">{{ sku.code }}</span>
+            <span v-if="compact" class="subtle">{{ sku.category || '未分类' }}</span>
+          </div>
           <p>{{ sku.description || '暂未填写商品描述' }}</p>
           <div class="product-specs">
             <span
@@ -263,9 +283,9 @@ function create(sku: Sku) {
             <span v-if="!Object.keys(sku.specs || {}).length">待补充商品规格</span>
           </div>
           <div class="product-actions">
-            <button class="btn btn-primary btn-sm" @click="create(sku)">
+            <button class="btn btn-sm product-create" @click="create(sku)">
               <AppIcon name="spark" :size="16" />
-              为这个商品创作
+              生成内容
             </button>
             <button
               class="icon-button"
@@ -298,7 +318,7 @@ function create(sku: Sku) {
   <AppDialog
     v-model="showForm"
     :title="editing ? '编辑商品资料' : '录入新商品'"
-    description="准确的规格和参考图，能让创作更贴近实际商品。"
+    description="填写商品名称、编码和类目，补充描述、规格或参考图。"
     :busy="busy || extracting"
     wide
   >
@@ -308,6 +328,7 @@ function create(sku: Sku) {
           <label for="sku-code">商品编码</label>
           <div class="row">
             <input
+              :autofocus="!editing"
               id="sku-code"
               v-model="form.code"
               required
@@ -339,6 +360,7 @@ function create(sku: Sku) {
         <label for="sku-name">商品名称</label>
         <input
           id="sku-name"
+          :autofocus="!!editing"
           v-model="form.name"
           required
           class="input"
@@ -366,10 +388,10 @@ function create(sku: Sku) {
       </div>
       <div class="form-section">
         <div class="hint-label">
-          <label>商品规格</label>
+          <span class="field-label">商品规格</span>
           <button type="button" class="text-button" @click="addTemplates">添加类目空白字段</button>
         </div>
-        <p>只填写已确认的真实参数，不填示例或推测数值。</p>
+        <p>可以添加类目常用字段，再填入已确认的参数。</p>
         <div v-for="(spec, index) in specs" :key="index" class="spec-row">
           <input
             v-model="spec.key"

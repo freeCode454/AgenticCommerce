@@ -15,6 +15,12 @@ const mobileOpen = ref(false),
   searchOpen = ref(false),
   query = ref(''),
   selected = ref(0)
+const collapsed = ref(localStorage.getItem('ac-nav-collapsed') === '1')
+const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
+function toggleSidebar() {
+  collapsed.value = !collapsed.value
+  localStorage.setItem('ac-nav-collapsed', collapsed.value ? '1' : '0')
+}
 const compact = ref(window.innerWidth < 1024),
   sidebar = ref<HTMLElement>(),
   accountMenu = ref<HTMLDetailsElement>()
@@ -79,7 +85,8 @@ function keydown(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !isLogin.value) {
     event.preventDefault()
     mobileOpen.value = false
-    searchOpen.value ? (searchOpen.value = false) : openSearch()
+    if (searchOpen.value) searchOpen.value = false
+    else if (!document.querySelector('dialog[open]')) openSearch()
   }
   if (event.key === 'Escape') {
     mobileOpen.value = false
@@ -108,6 +115,10 @@ function moveSearch(delta: number) {
     selected.value = (selected.value + delta + results.value.length) % results.value.length
 }
 watch(query, () => (selected.value = 0))
+watch(selected, async () => {
+  await nextTick()
+  document.querySelector('.command-selected')?.scrollIntoView({ block: 'nearest' })
+})
 watch(
   () => route.fullPath,
   () => {
@@ -141,7 +152,7 @@ onUnmounted(() => {
 </script>
 <template>
   <RouterView v-if="isLogin" />
-  <div v-else class="app-layout">
+  <div v-else class="app-layout" :class="{ 'nav-collapsed': collapsed && !compact }">
     <a class="skip-link" href="#main-content">跳转到页面内容</a>
     <button
       v-if="mobileOpen"
@@ -156,9 +167,14 @@ onUnmounted(() => {
       aria-label="工作空间导航"
       :inert="compact && !mobileOpen"
     >
-      <RouterLink to="/dashboard" class="brand-link" aria-label="AgenticCommerce 工作台">
-        <BrandLogo />
-      </RouterLink>
+      <div class="brand-row">
+        <RouterLink to="/dashboard" class="brand-link" aria-label="AgenticCommerce 工作台">
+          <BrandLogo :icon-only="collapsed && !compact" />
+        </RouterLink>
+        <button v-if="compact" class="icon-button" aria-label="收起导航" @click="mobileOpen = false">
+          <AppIcon name="close" />
+        </button>
+      </div>
       <nav class="sidebar-nav">
         <section v-for="group in groups" :key="group.title">
           <h2>{{ group.title }}</h2>
@@ -167,6 +183,7 @@ onUnmounted(() => {
             :key="item.path"
             :to="item.path"
             class="nav-item"
+            :title="collapsed && !compact ? item.title : undefined"
             :class="{
               'nav-active':
                 route.path === item.path ||
@@ -190,6 +207,16 @@ onUnmounted(() => {
           >
             <AppIcon name="menu" />
           </button>
+          <button
+            v-if="!compact"
+            class="icon-button sidebar-toggle"
+            :aria-expanded="!collapsed"
+            :aria-label="collapsed ? '展开侧栏' : '收起侧栏'"
+            :title="collapsed ? '展开侧栏' : '收起侧栏'"
+            @click="toggleSidebar"
+          >
+            <AppIcon name="panel" :size="19" />
+          </button>
           <span>{{ route.meta.group || '工作空间' }}</span>
           <AppIcon name="chevron-right" :size="13" />
           <strong>{{ route.meta.title }}</strong>
@@ -198,8 +225,9 @@ onUnmounted(() => {
           <button class="search-trigger" aria-label="搜索功能页面" @click="openSearch">
             <AppIcon name="search" :size="17" />
             <span>搜索功能页面</span>
-            <kbd>Ctrl K</kbd>
+            <kbd>{{ shortcut }}</kbd>
           </button>
+          <span class="header-divider" />
           <details ref="accountMenu" class="account-menu" @focusout="accountFocusOut">
             <summary aria-label="查看当前账号" :title="user.userInfo?.name">
               <span class="mini-avatar">{{ initial }}</span>
@@ -233,10 +261,6 @@ onUnmounted(() => {
         </div>
         <RouterView />
       </main>
-      <footer class="app-footer">
-        <span>AGENTICCOMMERCE</span>
-        <span>让每一个好商品，都有好的表达。</span>
-      </footer>
     </div>
   </div>
   <AppDialog
@@ -249,6 +273,10 @@ onUnmounted(() => {
       <input
         v-model="query"
         autofocus
+        role="combobox"
+        :aria-expanded="!!results.length"
+        aria-controls="page-results"
+        :aria-activedescendant="results.length ? 'page-option-' + selected : undefined"
         aria-label="搜索功能页面"
         placeholder="你想前往哪里？"
         @keydown.down.prevent="moveSearch(1)"
@@ -256,16 +284,21 @@ onUnmounted(() => {
         @keydown.enter.prevent="navigate(selected)"
       />
     </div>
-    <div class="command-results">
+    <div id="page-results" class="command-results" role="listbox" aria-label="功能页面">
       <button
         v-for="(item, index) in results"
         :key="item.path"
+        :id="'page-option-' + index"
         class="command-result"
+        role="option"
+        :aria-selected="selected === index"
+        tabindex="-1"
         :class="{ 'command-selected': selected === index }"
         @click="navigate(index)"
       >
         <AppIcon :name="item.icon" />
         <span>{{ item.title }}</span>
+        <small>{{ item.group }}</small>
         <AppIcon name="arrow-right" :size="16" />
       </button>
       <p v-if="!results.length" class="muted center padded">没有找到相关页面，请换个关键词。</p>

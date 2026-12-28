@@ -4,8 +4,9 @@ import { useCollection } from '@/composables/useCollection'
 import type { Sku } from '@/types'
 import AppIcon from './AppIcon.vue'
 import PageState from './PageState.vue'
+import MediaPreview from './MediaPreview.vue'
 import PaginationBar from './PaginationBar.vue'
-const props = withDefaults(defineProps<{ modelValue: Sku[]; multiple?: boolean }>(), {
+const props = withDefaults(defineProps<{ modelValue: Sku[]; multiple?: boolean; busy?: boolean }>(), {
   multiple: false,
 })
 const emit = defineEmits<{ 'update:modelValue': [value: Sku[]] }>()
@@ -21,6 +22,7 @@ watch(query, () => {
 })
 onUnmounted(() => clearTimeout(timer))
 function choose(sku: Sku) {
+  if (props.busy) return
   const present = props.modelValue.some((item) => item.id === sku.id)
   if (props.multiple) {
     if (!present && props.modelValue.length >= 100) return
@@ -37,13 +39,25 @@ function choose(sku: Sku) {
     <input
       v-model="query"
       type="search"
+      :disabled="busy"
       aria-label="搜索可选商品"
+      @keydown.enter.prevent
       placeholder="搜索商品名称或编码"
     />
   </div>
-  <p v-if="modelValue.length" class="field-help spaced">
-    已选择 {{ modelValue.length }} 件：{{ modelValue.map((item) => item.name).join('、') }}
-  </p>
+  <div v-if="modelValue.length" class="chosen-products">
+    <button
+      v-for="item in modelValue"
+      :key="item.id"
+      type="button"
+      :title="'移除 ' + item.name"
+      :aria-label="'移除 ' + item.name"
+      :disabled="busy"
+      @click="multiple ? choose(item) : emit('update:modelValue', [])"
+    >
+      <span>{{ item.name }}</span><AppIcon name="close" :size="14" />
+    </button>
+  </div>
   <PageState
     :loading="list.loading"
     :error="list.error"
@@ -61,21 +75,25 @@ function choose(sku: Sku) {
           :name="multiple ? undefined : 'chosen-sku'"
           :checked="modelValue.some((item) => item.id === sku.id)"
           :disabled="
-            multiple && modelValue.length >= 100 && !modelValue.some((item) => item.id === sku.id)
+            busy || (multiple && modelValue.length >= 100 && !modelValue.some((item) => item.id === sku.id))
           "
           @change="choose(sku)"
         />
+        <span class="product-thumb">
+          <MediaPreview :src="sku.images?.[0]" alt="" compact />
+        </span>
         <span>
-          <strong>{{ sku.name }}</strong>
+          <strong :title="sku.name">{{ sku.name }}</strong>
           <small>{{ sku.code }} · {{ sku.category }}</small>
         </span>
       </label>
     </div>
     <PaginationBar
+      v-if="list.total > list.size || list.page > 1"
       :page="list.page"
       :size="list.size"
       :total="list.total"
-      :loading="list.loading"
+      :loading="list.loading || busy"
       @change="list.page = $event"
     />
   </PageState>

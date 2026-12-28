@@ -108,11 +108,8 @@ watch(open, (value) => {
 <template>
   <PageHeading
     title="文案内容"
-    description="让产品价值被清楚地看见，管理每一份品牌表达。"
-    eyebrow="COPYWRITING"
-  />
-  <div class="toolbar">
-    <span class="text-muted">当前生成内容为英文 Amazon 商品文案</span>
+    description="编辑或复制 Amazon 英文文案，修改后需要重新审核。"
+  >
     <RouterLink v-if="list.params.task_id" class="text-button" to="/copies">
       查看全部文案
     </RouterLink>
@@ -120,7 +117,7 @@ watch(open, (value) => {
       <AppIcon name="refresh" :size="16" />
       刷新
     </button>
-  </div>
+  </PageHeading>
   <PageState
     :loading="list.loading"
     :error="list.error"

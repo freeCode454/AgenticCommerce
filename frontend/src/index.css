@@ -1,3 +1,5 @@
 @import './styles/design.css';
 @import './styles/pages.css';
+@import './styles/dashboard.css';
+@import './styles/login.css';
 @import './styles/responsive.css';

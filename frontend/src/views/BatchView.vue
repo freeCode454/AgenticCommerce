@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import client from '@/api/client'
 import { createSubmissionKey } from '@/utils/submissionKey'
 import { useCollection } from '@/composables/useCollection'
@@ -34,6 +35,13 @@ function open() {
   error.value = ''
   show.value = true
 }
+const route = useRoute(), router = useRouter()
+watch(() => route.query.new, (value) => {
+  if (value === '1') {
+    open()
+    void router.replace('/batches')
+  }
+}, { immediate: true })
 async function submit() {
   if (busy.value) return
   if (!name.value.trim() || !selected.value.length) {
@@ -86,7 +94,7 @@ async function loadDetail(id: string) {
 }
 </script>
 <template>
-  <PageHeading title="批量任务" description="为一组商品安排完整内容创作，集中查看各任务进展。">
+  <PageHeading title="批量任务" description="一次提交多件商品，按批次查看完成和失败数量。">
     <button class="btn btn-primary" @click="open">
       <AppIcon name="plus" :size="17" />
       新建批次
@@ -120,7 +128,10 @@ async function loadDetail(id: string) {
         </div>
         <h2>{{ batch.name }}</h2>
         <p class="card-description">{{ batch.total_count }} 件商品 · 完整内容生成</p>
-        <p class="subtle spaced">各任务的实际进展，请在批次详情查看。</p>
+        <div class="batch-counts">
+          <div><b>{{ batch.completed_count ?? '—' }}</b>已完成</div>
+          <div><b>{{ batch.failed_count ?? '—' }}</b>执行失败</div>
+        </div>
         <div class="row between spaced wrap">
           <span class="subtle">{{ dateText(batch.create_time) }}</span>
           <button class="text-button" @click="loadDetail(batch.id)">
@@ -160,19 +171,19 @@ async function loadDetail(id: string) {
       </div>
       <div class="field">
         <span class="field-label">选择商品 · 已选 {{ selected.length }} / 100</span>
-        <SkuPicker v-if="show" v-model="selected" multiple />
+        <SkuPicker v-if="show" v-model="selected" multiple :busy="busy" />
       </div>
       <div class="notice">
         <AppIcon name="layers" />
-        <span>每件商品生成英文 Amazon 文案、图片与视频；审核未通过时最多重试 2 次。</span>
+        <span>每件商品生成英文 Amazon 文案、图片与视频。审核未通过时最多重试 2 次。</span>
       </div>
-      <p class="cost-note">
-        <AppIcon name="info" :size="16" />
-        创建批次会为所选商品调用模型，可能产生多笔生成费用。
-      </p>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     </form>
     <template #footer>
+      <p class="cost-note">
+        <AppIcon name="info" :size="16" />
+        批量生成与重试可能产生多笔费用
+      </p>
       <button class="btn btn-secondary" :disabled="busy" @click="show = false">取消</button>
       <button
         class="btn btn-primary"

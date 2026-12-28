@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, nextTick, onMounted, onBeforeUnmount, onUpdated } from 'vue'
 import AppIcon from './AppIcon.vue'
 const props = withDefaults(
   defineProps<{
@@ -17,12 +17,25 @@ const dialog = ref<HTMLDialogElement>()
 const titleId = `dialog-${Math.random().toString(36).slice(2)}`
 let previous: HTMLElement | null = null
 let alive = true
+let lastError = ''
+onUpdated(() => {
+  const alert = dialog.value?.querySelector<HTMLElement>('form [role="alert"]')
+  const message = alert?.textContent || ''
+  if (message && message !== lastError && dialog.value?.open) {
+    alert?.scrollIntoView({ block: 'nearest' })
+  }
+  lastError = message
+})
 async function sync() {
   await nextTick()
   if (!alive || !dialog.value) return
   if (props.modelValue && !dialog.value.open) {
+    lastError = ''
     previous = document.activeElement as HTMLElement
     dialog.value.showModal()
+    dialog.value.scrollTop = 0
+    const body = dialog.value.querySelector('.dialog-body')
+    if (body) body.scrollTop = 0
   } else if (!props.modelValue && dialog.value.open) {
     dialog.value.close()
     if (previous?.isConnected) previous.focus()
@@ -35,9 +48,9 @@ function trap(event: KeyboardEvent) {
   if (event.key !== 'Tab' || !dialog.value) return
   const items = Array.from(
     dialog.value.querySelectorAll<HTMLElement>(
-      'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])',
+      'summary,button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])',
     ),
-  ).filter((item) => item.getClientRects().length && !item.closest('[inert]'))
+  ).filter((item) => item.tabIndex >= 0 && item.getClientRects().length && !item.closest('[inert]'))
   const first = items[0],
     last = items[items.length - 1]
   if (!first) {
@@ -75,6 +88,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <dialog
       ref="dialog"
+      :aria-describedby="description ? titleId + '-help' : undefined"
       class="app-dialog"
       :class="{ 'dialog-drawer': drawer, 'dialog-wide': wide }"
       :aria-labelledby="titleId"
@@ -86,7 +100,7 @@ onBeforeUnmount(() => {
       <header class="dialog-heading">
         <div>
           <h2 :id="titleId">{{ title }}</h2>
-          <p v-if="description">{{ description }}</p>
+          <p v-if="description" :id="titleId + '-help'">{{ description }}</p>
         </div>
         <button
           type="button"

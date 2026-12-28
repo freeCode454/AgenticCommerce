@@ -9,11 +9,13 @@ const props = withDefaults(
     alt?: string
     type?: string
     controls?: boolean
+    compact?: boolean
   }>(),
   { type: 'image', controls: false, alt: '商品图片' },
 )
 const failed = ref(false)
 const loading = ref(false)
+const imageReady = ref(false)
 const preview = ref<HTMLElement>()
 const visible = ref(false)
 const version = ref(0)
@@ -36,6 +38,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
+watch(url, () => { imageReady.value = false })
 watch(
   () => props.src,
   () => {
@@ -86,8 +89,20 @@ function retry() {
         @error="failed = true"
         :aria-label="alt"
       />
-      <img v-else :src="url" :alt="alt" loading="lazy" @error="failed = true" />
+      <template v-else>
+        <AppIcon v-if="!imageReady && compact" name="box" />
+        <span v-else-if="!imageReady" class="spinner" role="status" aria-label="正在加载图片" />
+        <img
+          :src="url"
+          :alt="alt"
+          :class="{ 'image-pending': !imageReady }"
+          loading="lazy"
+          @load="imageReady = true"
+          @error="failed = true"
+        />
+      </template>
     </template>
+    <AppIcon v-else-if="compact" :name="type === 'video' ? 'video' : 'box'" />
     <div v-else class="media-placeholder">
       <AppIcon :name="type === 'video' ? 'video' : 'image'" :size="34" />
       <span v-if="loading" role="status">正在加载媒体…</span>

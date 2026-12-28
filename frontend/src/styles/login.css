@@ -1,0 +1,167 @@
+.login-page {
+  display: grid;
+  grid-template-columns: 53fr 47fr;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #fff;
+}
+.login-story {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(32px, 4vw, 72px);
+  background: linear-gradient(145deg, #f2f8ff, #dcecff 82%, #e9f4ff);
+  isolation: isolate;
+  overflow: hidden;
+}
+.login-story::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(#6fa5ed4d .9px, transparent 1px);
+  background-size: 20px 20px;
+  mask-image: linear-gradient(transparent 18%, black 75%);
+  z-index: -1;
+}
+.login-story .brand strong { font-size: 22px; }
+.login-story .brand img { width: 42px; height: 42px; }
+.story-heading {
+  text-align: center;
+  padding-top: clamp(40px, 7vh, 100px);
+  margin-top: auto;
+}
+.story-heading h1 {
+  font-size: clamp(30px, 3vw, 52px);
+  letter-spacing: -.035em;
+  line-height: 1.4;
+}
+.story-heading span { color: var(--primary); }
+.story-heading p {
+  font-size: clamp(14px, 1.1vw, 18px);
+  color: #455e85;
+  line-height: 1.8;
+  margin-top: 12px;
+}
+.brand-scene {
+  display: block;
+  width: 100%;
+  max-height: 53vh;
+  max-width: 760px;
+  margin: 14px auto auto;
+}
+.login-form-side {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 80px 48px;
+}
+.login-form-wrap { width: min(100%, 392px); }
+.login-form-wrap h2 {
+  font-size: 31px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -.04em;
+}
+.login-subtitle { margin-top: 9px; color: var(--text-muted); }
+.login-form-wrap form { margin-top: 36px; }
+.login-form-wrap form > label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.login-input {
+  background: white;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px 0 15px;
+  color: var(--text-muted);
+  border-radius: 10px;
+  height: 50px;
+  border: 1px solid var(--control-border);
+}
+.login-input + label { margin-top: 21px; }
+.login-input input {
+  border: none;
+  outline: none;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-main);
+}
+.login-input:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px #2463eb1c;
+  color: var(--primary-hover);
+}
+.login-input:has([aria-invalid=true]) { border-color: var(--danger); }
+.login-options {
+  display: flex;
+  margin-block: 8px 16px;
+}
+.login-options label { min-height: 44px; }
+.login-options input { margin: 0; }
+.login-submit {
+  min-height: 48px;
+  border-radius: 10px;
+  font-size: 15px;
+  width: 100%;
+}
+.login-help, .login-copyright {
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.login-help { margin-top: 24px; }
+.login-help strong { font-weight: 500; color: #3a4d67; }
+.login-copyright {
+  position: absolute;
+  bottom: 28px;
+  font-size: 12px;
+}
+@media (max-width: 960px) {
+  .login-form-side { padding-inline: 28px; }
+  .login-story { padding-inline: 24px; }
+  .story-heading h1 { font-size: 29px; }
+}
+@media (max-width: 767px) {
+  .login-page {
+    display: flex;
+    flex-direction: column;
+  }
+  .login-story {
+    flex-shrink: 0;
+    padding: 24px;
+  }
+  .login-story .brand strong { font-size: 18px; }
+  .login-story .brand img { width: 34px; height: 34px; }
+  .story-heading {
+    text-align: left;
+    padding-top: 24px;
+    max-width: 63%;
+  }
+  .story-heading h1 { font-size: 21px; }
+  .story-heading p { font-size: 13px; margin-top: 6px; }
+  .brand-scene {
+    position: absolute;
+    width: min(37%, 210px);
+    right: 1%;
+    bottom: 12%;
+    margin: 0;
+  }
+  .login-form-side {
+    flex: 1;
+    align-items: start;
+    padding: 34px 24px 74px;
+  }
+  .login-form-wrap h2 { font-size: 25px; }
+  .login-form-wrap form { margin-top: 25px; }
+  .login-input input { font-size: 16px; }
+  .login-copyright { bottom: max(18px, env(safe-area-inset-bottom)); }
+}
+@media (max-width: 420px) {
+  .story-heading h1 { font-size: clamp(17px, 5vw, 20px); }
+}

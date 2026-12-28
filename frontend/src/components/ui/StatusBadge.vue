@@ -32,11 +32,13 @@ const tone = computed(() =>
     ? 'success'
     : ['failed', 'rejected', 'human_rejected', 'review_error', 'unavailable', 'disabled'].includes(props.status || '')
       ? 'danger'
-      : ['running', 'retrying', 'review_required', 'reviewing', 'review_interrupted', 'human_pending', 'outdated', 'pending'].includes(
+      : ['running', 'retrying', 'reviewing'].includes(props.status || '')
+        ? 'active'
+        : ['review_required', 'review_interrupted', 'human_pending', 'outdated', 'pending'].includes(
             props.status || '',
           )
-        ? 'warning'
-        : 'neutral',
+          ? 'warning'
+          : 'neutral',
 )
 </script>
 <template>

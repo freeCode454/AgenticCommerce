@@ -52,34 +52,15 @@ async function login() {
     <section class="login-story">
       <BrandLogo />
       <div class="story-heading">
-        <span class="story-kicker">
-          <i />
-          品牌内容，有了新的可能
-        </span>
-        <h1>
-          下一站，
-          <br />
-          让好商品被看见
-          <span>。</span>
-        </h1>
-        <p>
-          从灵感到交付前的每一步，
-          <br />
-          让 AI 成为你的品牌创作伙伴。
-        </p>
+        <h1>从商品资料到<span>上架素材</span></h1>
+        <p>用 AI 生成文案、图片和视频，集中完成审核与交付。</p>
       </div>
       <BrandScene />
-      <footer class="story-footer">
-        <span>商品 × 品牌 × AI</span>
-        <span>更好的表达，更多的可能。</span>
-      </footer>
     </section>
     <section class="login-form-side">
       <div class="login-form-wrap">
-        <span class="welcome-mark"><AppIcon name="spark" :size="26" /></span>
-        <span class="overline">WELCOME BACK</span>
         <h2>欢迎回到创作现场</h2>
-        <p class="login-subtitle">登录你的工作空间，让下一个好创意发生。</p>
+        <p class="login-subtitle">使用企业邮箱登录工作空间</p>
         <form @submit.prevent="login" :aria-busy="loading">
           <label for="login-email">工作邮箱</label>
           <div class="login-input">
@@ -92,6 +73,9 @@ async function login() {
               autocomplete="username"
               placeholder="you@company.com"
               :disabled="loading"
+              :aria-invalid="!!error"
+              :aria-describedby="error ? 'login-error' : undefined"
+              @input="error = ''"
               autofocus
             />
           </div>
@@ -104,6 +88,9 @@ async function login() {
               :type="visible ? 'text' : 'password'"
               required
               autocomplete="current-password"
+              :aria-invalid="!!error"
+              :aria-describedby="error ? 'login-error' : undefined"
+              @input="error = ''"
               placeholder="输入你的密码"
               :disabled="loading"
             />
@@ -114,7 +101,7 @@ async function login() {
               :aria-pressed="visible"
               @click="visible = !visible"
             >
-              <AppIcon name="eye" :size="18" />
+              <AppIcon :name="visible ? 'eye-off' : 'eye'" :size="19" />
             </button>
           </div>
           <div class="login-options">
@@ -122,12 +109,8 @@ async function login() {
               <input v-model="remember" type="checkbox" />
               记住邮箱
             </label>
-            <span>
-              <AppIcon name="shield" :size="15" />
-              企业工作空间
-            </span>
           </div>
-          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+          <p v-if="error" id="login-error" class="form-error" role="alert">{{ error }}</p>
           <button class="btn btn-primary login-submit" type="submit" :disabled="loading">
             <span v-if="loading" class="spinner" />
             {{ loading ? '正在登录…' : '登录工作空间' }}
@@ -138,12 +121,8 @@ async function login() {
           还没有访问权限？
           <strong>请联系你的企业管理员</strong>
         </p>
-        <p class="login-security">
-          <AppIcon name="shield" :size="16" />
-          在你的企业工作空间中管理品牌资产与内容。
-        </p>
       </div>
-      <footer class="login-copyright">© 2026 AgenticCommerce</footer>
+      <footer class="login-copyright">© {{ new Date().getFullYear() }} AgenticCommerce</footer>
     </section>
   </main>
 </template>

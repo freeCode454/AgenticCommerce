@@ -61,31 +61,19 @@ async function submit() {
   <AppDialog
     :model-value="modelValue"
     title="开始一次新创作"
-    description="选好商品，让创作有个好的起点。"
+    description="一键生成英文文案、商品图和短视频。"
     :busy="busy"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <form id="task-create-form" @submit.prevent="submit">
       <div class="field">
         <span class="field-label">选择商品</span>
-        <SkuPicker v-model="selected" />
-      </div>
-      <div class="form-section">
-        <h3>完整内容生成</h3>
-        <p>英文 Amazon 文案、商品图片及短视频，依次执行并审核。</p>
-        <div class="chip-list spaced">
-          <span class="tag">英文文案</span>
-          <span class="tag">商品图片</span>
-          <span class="tag">短视频</span>
-        </div>
+        <SkuPicker v-model="selected" :busy="busy" />
       </div>
       <div class="form-grid">
         <div class="field">
-          <label for="task-platform">目标平台</label>
-          <select id="task-platform" class="select" disabled>
-            <option>Amazon · 英文</option>
-          </select>
-          <small class="field-help">其他平台生成适配暂未开放。</small>
+          <span class="field-label">目标平台</span>
+          <span class="platform-fixed"><AppIcon name="globe" :size="17" /> Amazon · 英文</span>
         </div>
         <div class="field">
           <label for="task-retries">审核未通过时的重试上限</label>
@@ -98,15 +86,15 @@ async function submit() {
       </div>
       <p class="disabled-option">
         <AppIcon name="lock" :size="17" />
-        仅图片 / 仅视频的独立执行暂未开放。
-      </p>
-      <p class="cost-note">
-        <AppIcon name="info" :size="16" />
-        开始后将调用真实模型，生成及自动重试可能产生费用。
+        当前仅支持 Amazon 完整流程，其他平台及单独生成图片或视频暂未开放。
       </p>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     </form>
     <template #footer>
+      <p class="cost-note">
+        <AppIcon name="info" :size="16" />
+        生成和自动重试可能产生模型费用
+      </p>
       <button class="btn btn-secondary" :disabled="busy" @click="emit('update:modelValue', false)">
         取消
       </button>

@@ -45,8 +45,7 @@ async function view(id: string) {
 <template>
   <PageHeading
     title="交付中心"
-    description="汇集已完成任务，核对文案、媒体与审核结果。"
-    eyebrow="READY FOR DELIVERY"
+    description="核对文案、媒体和审核结果，下载已通过审核的交付包。"
   />
   <div class="notice mb-5">
     <AppIcon name="info" :size="18" />
@@ -76,17 +75,17 @@ async function view(id: string) {
         </thead>
         <tbody>
           <tr v-for="item in list.items" :key="item.task_id">
-            <td>
+            <td data-label="商品">
               <strong>{{ item.sku_name || '未命名商品' }}</strong>
               <small>{{ item.sku_code }}</small>
             </td>
-            <td>
+            <td data-label="关联任务">
               <RouterLink class="text-button" :to="`/workbench/${item.task_id}`">
                 {{ item.task_id }}
               </RouterLink>
             </td>
-            <td>{{ dateText(item.create_time) }}</td>
-            <td>
+            <td data-label="完成时间">{{ dateText(item.create_time) }}</td>
+            <td data-label="操作">
               <button class="text-button" @click="view(item.task_id)">
                 查看交付清单
                 <AppIcon name="arrow-right" :size="14" />

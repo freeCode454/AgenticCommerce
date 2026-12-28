@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { steps } from '@/config/workflow'
 import client from '@/api/client'
 import { useTaskWorkspace } from '@/composables/useTaskWorkspace'
 import { createSubmissionKey } from '@/utils/submissionKey'
 import { useUiStore } from '@/stores/ui'
 import { dateText, errorMessage, fullCopy, moneyText, outputText } from '@/utils/format'
-import type { ApiResponse } from '@/types'
+import type { ApiResponse, Asset } from '@/types'
+import { assetKind } from '@/utils/assetKind'
+import AssetPreviewDialog from '@/components/ui/AssetPreviewDialog.vue'
 import PageHeading from '@/components/ui/PageHeading.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PageState from '@/components/ui/PageState.vue'
@@ -31,6 +34,7 @@ const {
   refresh,
   reconnectNow,
 } = useTaskWorkspace(taskId)
+const preview = ref<Asset | null>(null)
 const tab = ref('copy'),
   drawer = ref(false),
   selected = ref(''),
@@ -38,8 +42,26 @@ const tab = ref('copy'),
   canceling = ref(false)
 const retryKey = createSubmissionKey()
 watch([taskId, () => route.query.tab], () => {
+  preview.value = null
   tab.value = route.query.tab === 'review' ? 'review' : 'copy'
 }, { immediate: true })
+function switchTab(event: KeyboardEvent) {
+  const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll('button'))
+  const i = buttons.indexOf(event.target as HTMLButtonElement)
+  if (i < 0) return
+  const keys: Record<string, number> = {
+    ArrowRight: (i + 1) % buttons.length,
+    ArrowLeft: (i + buttons.length - 1) % buttons.length,
+    Home: 0,
+    End: buttons.length - 1,
+  }
+  const next = buttons[keys[event.key]]
+  if (next) {
+    event.preventDefault()
+    next.focus()
+    next.click()
+  }
+}
 const remoteStatuses: Record<string, string> = {
   submitting: '正在提交',
   submitted: '已提交',
@@ -51,15 +73,6 @@ const remoteStatuses: Record<string, string> = {
   unknown: '已过期或不可查询',
   submission_unknown: '提交结果待核实',
 }
-const steps = [
-  { key: 'orchestrator', name: '任务准备' },
-  { key: 'requirement_analyzer', name: '需求分析' },
-  { key: 'creative_planner', name: '文案创作' },
-  { key: 'visual_designer', name: '视觉设计' },
-  { key: 'image_generator', name: '图片生成' },
-  { key: 'video_generator', name: '视频生成' },
-  { key: 'quality_reviewer', name: '质量审核' },
-]
 const history = computed(() =>
   nodes.value
     .filter((node) => node.node_name === selected.value
@@ -67,6 +80,13 @@ const history = computed(() =>
     .slice()
     .reverse(),
 )
+function elapsedText(value?: number) {
+  if (value == null) return '未记录'
+  return value < 1000 ? value + ' 毫秒' : (value / 1000).toFixed(1) + ' 秒'
+}
+function previewImage(asset: Asset) {
+  preview.value = { ...asset, sku_name: detail.value?.task.sku_name || asset.sku_name }
+}
 const selectedName = computed(
   () => steps.find((step) => step.key === selected.value)?.name || '节点详情',
 )
@@ -153,8 +173,7 @@ function openNode(key: string) {
 <template>
   <PageHeading
     title="生成工作台"
-    :description="detail?.task.sku_name || '查看每一步创作进展与真实产物。'"
-    eyebrow="让每一步创作，都清晰可见"
+    :description="detail?.task.sku_name || '跟踪各节点的执行情况，核对生成结果。'"
   >
     <RouterLink to="/tasks" class="btn btn-secondary">
       <AppIcon name="arrow-left" :size="17" />
@@ -237,7 +256,7 @@ function openNode(key: string) {
       <div v-else-if="running" class="notice">
         <AppIcon name="clock" />
         <span>
-          创作仍在执行中，已记录 {{ completed }} / 7
+          创作仍在执行中，已记录 {{ completed }} / {{ steps.length }}
           个节点完成状态。图片与视频生成可能需要较长时间。
         </span>
       </div>
@@ -256,13 +275,13 @@ function openNode(key: string) {
         <p v-if="detail.task.status === 'canceled'" class="subtle">
           下方保留远端任务的最后记录，可用远端 ID 核对厂商状态和费用。
         </p>
-        <div v-for="job in detail.remote_jobs" :key="job.id" class="form-section">
+        <div v-for="job in detail.remote_jobs" :key="job.id" class="remote-job">
           <div class="row wrap">
             <span>第 {{ job.round }} 轮 · {{ job.model }}</span>
             <span class="tag">{{ remoteStatuses[job.status] || '查询状态待核实' }}</span>
           </div>
           <p v-if="job.error_message" class="form-error" role="status">{{ job.error_message }}</p>
-          <details v-if="job.remote_id" class="spaced">
+          <details v-if="job.remote_id">
             <summary>核对厂商任务</summary>
             <p class="break-word">任务 ID：{{ job.remote_id }}</p>
             <p class="subtle">如需核对生成结果或费用，可使用此 ID 在厂商控制台查询。</p>
@@ -271,12 +290,13 @@ function openNode(key: string) {
       </section>
       <div class="workbench-layout">
         <aside class="node-list">
-          <h2>创作流程</h2>
+          <h2>创作流程 <span>{{ completed }} / {{ steps.length }} 已完成</span></h2>
           <button
             v-for="(step, index) in steps"
             :key="step.key"
             class="node-button"
             :class="{
+              'node-current': running && step.key === detail.task.current_node,
               'node-complete': latest[step.key]?.status === 'success',
               'node-failed': latest[step.key]?.status === 'failed',
             }"
@@ -289,19 +309,20 @@ function openNode(key: string) {
             </span>
             <span>
               <strong>{{ step.name }}</strong>
-              <small>
-                {{
-                  latest[step.key]
-                    ? `${latest[step.key].elapsed_ms || 0} ms · 查看记录`
-                    : '暂无执行记录'
-                }}
+              <small v-if="running && step.key === detail.task.current_node">正在执行</small>
+              <small v-else-if="latest[step.key]">
+                {{ latest[step.key].status === 'failed' ? '查看失败原因' : '查看记录' }}
+                <template v-if="latest[step.key].elapsed_ms != null">
+                  · {{ elapsedText(latest[step.key].elapsed_ms) }}
+                </template>
               </small>
+              <small v-else>暂无执行记录</small>
             </span>
             <AppIcon name="chevron-right" :size="14" />
           </button>
         </aside>
         <section class="panel">
-          <div class="result-tabs" role="tablist" aria-label="生成产物">
+          <div class="result-tabs" role="tablist" aria-label="生成产物" @keydown="switchTab">
             <button
               v-for="item in [
                 { key: 'copy', name: '文案', icon: 'file' },
@@ -311,6 +332,9 @@ function openNode(key: string) {
               ]"
               :key="item.key"
               role="tab"
+              :id="'result-' + item.key"
+              aria-controls="task-result"
+              :tabindex="tab === item.key ? 0 : -1"
               :aria-selected="tab === item.key"
               :class="{ active: tab === item.key }"
               @click="tab = item.key"
@@ -319,7 +343,7 @@ function openNode(key: string) {
               {{ item.name }}
             </button>
           </div>
-          <div class="result-body" role="tabpanel">
+          <div id="task-result" class="result-body" role="tabpanel" tabindex="0" :aria-labelledby="'result-' + tab">
             <template v-if="tab === 'copy'">
               <template v-if="detail.copy">
                 <div class="row between wrap">
@@ -360,17 +384,13 @@ function openNode(key: string) {
             <template v-else-if="tab === 'images'">
               <div v-if="imageAssets.length" class="media-grid">
                 <article v-for="asset in imageAssets" :key="asset.id" class="media-card">
-                  <MediaPreview :src="asset.url" :alt="detail.task.sku_name || '生成图片'" />
+                  <div class="media-open">
+                    <MediaPreview :src="asset.url" :alt="detail.task.sku_name || '生成图片'" />
+                  </div>
                   <div class="media-card-body">
-                    <h3>
-                      {{
-                        { main: '商品主图', scene: '场景图', detail: '细节图' }[
-                          asset.sub_type || ''
-                        ] ||
-                        asset.sub_type ||
-                        '商品图片'
-                      }}
-                    </h3>
+                    <button class="text-button" @click="previewImage(asset)">
+                      {{ assetKind(asset) }}<AppIcon name="external" :size="15" />
+                    </button>
                     <span v-if="asset.is_mock" class="status-badge status-warning">模拟素材</span>
                   </div>
                 </article>
@@ -425,6 +445,7 @@ function openNode(key: string) {
       </div>
     </template>
   </PageState>
+  <AssetPreviewDialog v-if="preview" :selected="preview" @close="preview = null" />
   <AppDialog
     v-model="drawer"
     :title="selectedName"
@@ -444,7 +465,7 @@ function openNode(key: string) {
         <dl class="details-list spaced">
           <div>
             <dt>执行耗时</dt>
-            <dd>{{ record.elapsed_ms ?? 0 }} ms</dd>
+            <dd>{{ elapsedText(record.elapsed_ms) }}</dd>
           </div>
           <div>
             <dt>输入 / 输出 Tokens</dt>
@@ -480,11 +501,24 @@ function openNode(key: string) {
 
 <style scoped>
 .remote-video {
-  padding: 22px;
+  padding: 15px 22px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.remote-video p {
-  overflow-wrap: anywhere;
+.remote-video h2 { font-size: 15px; }
+.remote-video > p { margin-top: 4px; }
+.remote-job {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 10px;
+  font-size: 13px;
 }
+.remote-job details[open], .remote-job .form-error { flex-basis: 100%; }
+.remote-job summary { color: var(--primary-hover); cursor: pointer; }
+.remote-job .form-error { margin: 0; }
 </style>

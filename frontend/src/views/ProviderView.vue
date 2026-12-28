@@ -186,8 +186,7 @@ async function test(provider: Provider) {
 <template>
   <PageHeading
     title="模型服务"
-    description="配置当前工作空间的模型与凭据，测试所选服务。"
-    eyebrow="MODEL SERVICES"
+    description="按用途管理模型、凭据和默认配置。"
   >
     <button
       class="btn btn-secondary"
@@ -210,7 +209,7 @@ async function test(provider: Provider) {
   <div class="notice mb-5">
     <AppIcon name="info" :size="19" />
     <span>
-      保存并设为默认后，后续新任务使用此配置；运行中的任务保留启动时的配置。保存不调用模型，测试可能产生费用。
+      默认配置仅对新任务生效。保存配置不会调用模型，测试可能产生费用。
     </span>
   </div>
   <PageState
@@ -226,7 +225,7 @@ async function test(provider: Provider) {
     <div class="three-grid">
       <article v-for="provider in data?.items" :key="provider.id" class="card provider-card">
         <div class="row">
-          <span class="provider-mark">
+          <span class="provider-mark" :class="'provider-' + provider.type">
             <AppIcon
               :name="
                 provider.type === 'llm' ? 'spark' : provider.type === 'image' ? 'image' : 'video'
@@ -235,8 +234,8 @@ async function test(provider: Provider) {
             />
           </span>
           <div>
-            <h2>{{ provider.name }}</h2>
             <p class="text-muted text-sm">{{ types[provider.type] || provider.type }}</p>
+            <h2>{{ provider.effective_config?.model || provider.config?.model || '尚未指定' }}</h2>
           </div>
         </div>
         <div class="row wrap mt-4">
@@ -252,8 +251,8 @@ async function test(provider: Provider) {
         </div>
         <dl class="details-list">
           <div>
-            <dt>配置模型</dt>
-            <dd>{{ provider.effective_config?.model || provider.config?.model || '尚未指定' }}</dd>
+            <dt>配置名称</dt>
+            <dd><h3>{{ provider.name }}</h3></dd>
           </div>
           <div v-if="provider.type === 'llm' && (provider.effective_config || provider.config)?.embedding_model">
             <dt>向量模型</dt>

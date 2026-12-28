@@ -108,8 +108,7 @@ async function search() {
 <template>
   <PageHeading
     title="品牌知识库"
-    description="沉淀品牌规范、合规政策和市场洞察，为创作提供依据。"
-    eyebrow="BRAND KNOWLEDGE"
+    description="维护品牌规范、合规政策和市场资料，检索相关段落。"
   >
     <button class="btn btn-primary" @click="start">
       <AppIcon name="plus" :size="17" />
@@ -164,15 +163,15 @@ async function search() {
             </thead>
             <tbody>
               <tr v-for="doc in list.items" :key="doc.id">
-                <td>
+                <td data-label="文档名称">
                   <button class="table-title" @click="view(doc.id)">
                     {{ doc.name }}
                   </button>
                   <small>{{ doc.id }}</small>
                 </td>
-                <td>{{ categories[doc.category] || doc.category }}</td>
-                <td><StatusBadge :status="doc.vector_status" /></td>
-                <td>{{ dateText(doc.create_time) }}</td>
+                <td data-label="分类">{{ categories[doc.category] || doc.category }}</td>
+                <td data-label="索引状态"><StatusBadge :status="doc.vector_status" /></td>
+                <td data-label="录入时间">{{ dateText(doc.create_time) }}</td>
               </tr>
             </tbody>
           </table>
@@ -189,7 +188,7 @@ async function search() {
     </section>
     <aside class="card knowledge-search">
       <span class="empty-icon"><AppIcon name="search" :size="24" /></span>
-      <h2 class="content-title mt-4">寻找品牌的答案</h2>
+      <h2 class="content-title mt-4">检索知识库</h2>
       <p class="text-muted mt-2">输入一个问题，检索相关知识片段。</p>
       <form class="form-stack mt-5" @submit.prevent="search">
         <label class="sr-only" for="knowledge-query">知识检索问题</label>
