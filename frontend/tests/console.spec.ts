@@ -104,6 +104,43 @@ test('任务状态按服务端筛选，窄屏保留状态，生成结果支持�
   expect(h.writes).toHaveLength(0)
 })
 
+test('节点耗时按时长换算，缺失的用量和费用与真实零值分开显示', async ({ page }) => {
+  const h = await setup(page)
+  h.handler = async (route, path) => {
+    if (path !== '/tasks/task-1/nodes') return false
+    const items = [
+      { id: 'start', node_name: 'orchestrator', status: 'success', elapsed_ms: 0, prompt_tokens: 0, completion_tokens: 0, cost: 0 },
+      { id: 'copy', node_name: 'creative_planner', status: 'success', elapsed_ms: 1530 },
+      { id: 'image', node_name: 'image_generator', status: 'success', elapsed_ms: 60000 },
+      { id: 'video', node_name: 'video_generator', status: 'success', elapsed_ms: 125300, prompt_tokens: 31 },
+      { id: 'review', node_name: 'quality_reviewer', status: 'failed' },
+    ]
+    await route.fulfill({ json: { code: 200, data: { items } } })
+    return true
+  }
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/workbench/task-1')
+  await ready(page)
+  const node = (name: string) => page.locator('.node-button').filter({ hasText: name })
+  const drawer = page.getByRole('dialog')
+  await expect(node('任务准备')).toContainText('0 毫秒')
+  await expect(node('文案创作')).toContainText('1.5 秒')
+  await expect(node('图片生成')).toContainText('1 分钟')
+  await expect(node('视频生成')).toContainText('2 分 5.3 秒')
+  await node('视频生成').click()
+  await expect(drawer).toContainText('2 分 5.3 秒')
+  await expect(drawer).toContainText('31 / 未记录')
+  await expect(drawer).not.toContainText('USD')
+  await noOverflow(page)
+  await page.keyboard.press('Escape')
+  await node('质量审核').click()
+  await expect(drawer.locator('dd')).toHaveText(['未记录', '未记录 / 未记录', '未记录'])
+  await page.keyboard.press('Escape')
+  await node('任务准备').click()
+  await expect(drawer.locator('dd')).toHaveText(['0 毫秒', '0 / 0', '$0.0000 USD'])
+  expect(h.writes).toHaveLength(0)
+})
+
 test('选择商品时搜索回车和翻页均不提交任务，切换素材类型清除冲突的视角', async ({ page }) => {
   const h = await setup(page)
   await page.goto('/tasks?new=1')

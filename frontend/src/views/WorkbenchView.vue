@@ -82,7 +82,13 @@ const history = computed(() =>
 )
 function elapsedText(value?: number) {
   if (value == null) return '未记录'
-  return value < 1000 ? value + ' 毫秒' : (value / 1000).toFixed(1) + ' 秒'
+  if (value < 1000) return value + ' 毫秒'
+  // Round once before splitting units so 59.99 seconds carries into the next minute.
+  const tenths = Math.round(value / 100)
+  const minutes = Math.floor(tenths / 600)
+  const seconds = (tenths % 600) / 10
+  if (!minutes) return seconds + ' 秒'
+  return seconds ? `${minutes} 分 ${seconds} 秒` : `${minutes} 分钟`
 }
 function previewImage(asset: Asset) {
   preview.value = { ...asset, sku_name: detail.value?.task.sku_name || asset.sku_name }
@@ -470,13 +476,13 @@ function openNode(key: string) {
           <div>
             <dt>输入 / 输出 Tokens</dt>
             <dd>
-              {{ record.prompt_tokens ?? 0 }} /
-              {{ record.completion_tokens ?? 0 }}
+              {{ record.prompt_tokens ?? '未记录' }} /
+              {{ record.completion_tokens ?? '未记录' }}
             </dd>
           </div>
           <div>
             <dt>预估费用</dt>
-            <dd>{{ moneyText(record.cost) }} USD</dd>
+            <dd>{{ record.cost == null ? '未记录' : moneyText(record.cost) + ' USD' }}</dd>
           </div>
         </dl>
         <div v-if="record.status === 'failed'" class="notice notice-danger spaced">
