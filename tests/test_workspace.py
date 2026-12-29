@@ -125,7 +125,12 @@ async def test_invitation_expiry_cancellation_and_cross_company_ids(context):
 async def test_shared_owners_complete_the_workflow_and_cannot_change_colleagues_products(context, monkeypatch):
     client, db = context["client"], context["session"]
     company, sku, task = context["tenant_a"], context["sku_a"], context["task"]
+    from app.core.provider_keys import new_encryption_key
+
     monkeypatch.setattr(settings, "ENV_PROVIDER_TENANT_ID", company)
+    monkeypatch.setattr(settings, "DASHSCOPE_API_KEY", "offline-company-key")
+    monkeypatch.setattr(settings, "WANX_API_KEY", "")
+    monkeypatch.setattr(settings, "PROVIDER_ENCRYPTION_KEY", new_encryption_key())
     headers = as_member(context)
     common = {"tenant_id": company, "sku_id": sku, "task_id": task, "execution_id": uuid4().hex}
     (await db.get(Task, task)).execution_id = common["execution_id"]

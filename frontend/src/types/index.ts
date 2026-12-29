@@ -176,6 +176,14 @@ export interface Batch {
   config?: Partial<GenerationConfig>
   create_time?: string
 }
+export interface EffectiveModel {
+  type: 'llm' | 'image' | 'video'
+  source: 'personal' | 'workspace' | 'none'
+  service?: string | null
+  model?: string | null
+  embedding_model?: string | null
+  runtime_status: string
+}
 export interface Provider {
   configuration_status?: string
   runtime_status?: string

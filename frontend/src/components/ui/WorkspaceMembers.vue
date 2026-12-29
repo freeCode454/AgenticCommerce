@@ -65,7 +65,7 @@ async function save() {
     <header class="team-head">
       <div>
         <h2>企业成员 <span>{{ active.length }} 人在职</span></h2>
-        <p class="subtle">每位负责人都能独立完成商品录入、生成、审核和交付。管理员还可分配商品和管理模型。</p>
+        <p class="subtle">每位负责人都能独立完成商品录入、生成、审核和交付。每人可配置自己的模型，管理员还可分配商品和管理企业默认模型。</p>
       </div>
       <button v-if="admin" class="btn btn-primary" @click="start('invite')"><AppIcon name="plus" :size="16" />邀请成员</button>
     </header>

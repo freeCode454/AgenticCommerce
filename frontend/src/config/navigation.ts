@@ -27,7 +27,6 @@ export const navigation: NavItem[] = [
     title: '模型服务',
     icon: 'spark',
     group: '品牌与管理',
-    admin: true,
   },
   { path: '/audit', title: '用量与费用', icon: 'chart', group: '品牌与管理' },
   {

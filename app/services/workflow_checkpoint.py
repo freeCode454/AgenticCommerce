@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.clients.postgres import AsyncSessionLocal
 from app.conf.config import settings
 from app.core.provider_context import (
+    SERVICE_NAMES,
     ProviderBinding,
     ProviderSnapshot,
     active_providers,
@@ -18,10 +19,15 @@ from app.core.provider_keys import (
     decrypt_api_key,
     encrypt_api_key,
 )
-from app.core.task_execution import active_execution, fence_execution
+from app.core.task_execution import ExecutionContext, active_execution, fence_execution
 from app.models.provider_job import ProviderJob
 from app.models.task import Task
 from app.models.task_execution import TaskExecution
+from app.services.provider_runtime import (
+    DEFAULT_MODELS,
+    environment_key,
+    provider_scope,
+)
 
 NEXT = {
     "orchestrator": "requirement_analyzer",
@@ -33,27 +39,16 @@ NEXT = {
 }
 
 
-async def save_provider_snapshot(snapshot: ProviderSnapshot) -> None:
-    context = active_execution.get()
-    if context is None:
-        return
-    if context.tenant_id != snapshot.tenant_id:
+def encrypt_snapshot(snapshot: ProviderSnapshot, tenant_id: str, execution_id: str) -> dict[str, Any]:
+    if tenant_id != snapshot.tenant_id:
         raise ProviderConfigurationError("任务与模型配置不属于同一工作空间。")
-    defaults = {
-        "llm": ("qwen-plus", settings.DASHSCOPE_API_KEY),
-        "image": (
-            "qwen-image-3.0-pro",
-            settings.WANX_API_KEY or settings.DASHSCOPE_API_KEY,
-        ),
-        "video": ("wan3.0-video", settings.DASHSCOPE_API_KEY),
-    }
     stored = {}
-    for kind, (model, key) in defaults.items():
+    for kind, model in DEFAULT_MODELS.items():
         binding = snapshot.get(kind)
-        if (not binding or not binding.api_key) and context.tenant_id != settings.ENV_PROVIDER_TENANT_ID:
+        if (not binding or not binding.api_key) and tenant_id != settings.ENV_PROVIDER_TENANT_ID:
             raise ProviderConfigurationError("本企业尚未配置完整的模型服务。")
         if binding is None:
-            binding = ProviderBinding("", model, key)
+            binding = ProviderBinding("", model, environment_key(kind))
         stored[kind] = {
             "provider_id": binding.provider_id,
             "model": binding.model,
@@ -64,11 +59,19 @@ async def save_provider_snapshot(snapshot: ProviderSnapshot) -> None:
             else None,
             "api_key_enc": encrypt_api_key(
                 binding.api_key,
-                context.tenant_id,
-                context.execution_id + ":" + kind,
+                tenant_id,
+                execution_id + ":" + kind,
                 settings.PROVIDER_ENCRYPTION_KEY,
             ),
         }
+    return stored
+
+
+async def save_provider_snapshot(snapshot: ProviderSnapshot) -> None:
+    context = active_execution.get()
+    if context is None:
+        return
+    stored = encrypt_snapshot(snapshot, context.tenant_id, context.execution_id)
     async with AsyncSessionLocal() as session:
         await fence_execution(session)
         execution = (
@@ -85,11 +88,7 @@ async def save_provider_snapshot(snapshot: ProviderSnapshot) -> None:
         await session.commit()
 
 
-@asynccontextmanager
-async def frozen_provider_scope(kind: str):
-    context = active_execution.get()
-    if context is None:
-        raise ProviderConfigurationError("恢复模型配置缺少执行身份。")
+async def read_snapshot(context: ExecutionContext) -> dict[str, Any] | None:
     async with AsyncSessionLocal() as session:
         await fence_execution(session)
         execution = (
@@ -102,15 +101,18 @@ async def frozen_provider_scope(kind: str):
                 )
             )
         ).scalar_one()
-        stored = (execution.provider_snapshot_enc or {}).get(kind)
+        return execution.provider_snapshot_enc
+
+
+def decode_binding(context: ExecutionContext, kind: str, stored: Any) -> ProviderBinding:
     if not isinstance(stored, dict):
         raise ProviderConfigurationError(
             "原始执行缺少模型配置快照，未调用其他模型替代。"
         )
     service = stored.get("service", "dashscope")
-    if service not in ("dashscope", "siliconflow") or (kind != "llm" and service != "dashscope"):
+    if service not in SERVICE_NAMES or (kind != "llm" and service != "dashscope"):
         raise ProviderConfigurationError("原始执行的模型服务不受支持。")
-    binding = ProviderBinding(
+    return ProviderBinding(
         stored["provider_id"],
         stored["model"],
         decrypt_api_key(
@@ -123,9 +125,40 @@ async def frozen_provider_scope(kind: str):
         api_base=stored.get("api_base"),
         service=service,
     )
-    token = active_providers.set(
-        ProviderSnapshot(context.tenant_id, ((kind, binding),))
+
+
+@asynccontextmanager
+async def frozen_provider_scope(kind: str):
+    context = active_execution.get()
+    if context is None:
+        raise ProviderConfigurationError("恢复模型配置缺少执行身份。")
+    stored = await read_snapshot(context)
+    binding = decode_binding(context, kind, (stored or {}).get(kind))
+    token = active_providers.set(ProviderSnapshot(context.tenant_id, ((kind, binding),)))
+    try:
+        yield
+    finally:
+        active_providers.reset(token)
+
+
+@asynccontextmanager
+async def workflow_providers(tenant_id: str, task_id: str):
+    """Use submission-time credentials even if a member switches models before pickup."""
+    context = active_execution.get()
+    if context and (tenant_id != context.tenant_id or task_id != context.task_id):
+        raise ProviderConfigurationError("任务与模型快照不匹配。")
+    stored = await read_snapshot(context) if context else None
+    if context is None or stored is None:
+        # Tasks queued before snapshots were captured at submission used company defaults.
+        async with provider_scope(tenant_id) as snapshot:
+            await save_provider_snapshot(snapshot)
+            yield
+        return
+    bindings = tuple(
+        (kind, decode_binding(context, kind, stored.get(kind)))
+        for kind in ("llm", "image", "video")
     )
+    token = active_providers.set(ProviderSnapshot(tenant_id, bindings))
     try:
         yield
     finally:

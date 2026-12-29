@@ -46,11 +46,11 @@ async def create_batch(
 ):
     """创建批次并批量生成商品任务"""
     await require_products(db, user_tenant, req.sku_ids)
-    await check_generation_models(db, user_tenant["tenant_id"])
+    providers = await check_generation_models(db, user_tenant["tenant_id"], user_tenant.get("user_id"))
     svc = BatchService(db)
     try:
         result = await svc.create_batch(
-            tenant_id=user_tenant["tenant_id"], user_id=user_tenant.get("user_id"),
+            tenant_id=user_tenant["tenant_id"], user_id=user_tenant.get("user_id"), providers=providers,
             name=req.name, sku_ids=req.sku_ids, config=req.config.model_dump(), request_key=request_key,
         )
     except TaskConflictError as e:

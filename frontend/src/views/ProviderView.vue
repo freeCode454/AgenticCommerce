@@ -5,138 +5,156 @@ import { useResource } from '@/composables/useResource'
 import { useUserStore } from '@/stores/user'
 import { useUiStore } from '@/stores/ui'
 import { errorMessage } from '@/utils/format'
-import type { ApiResponse, Provider } from '@/types'
+import { modelTypes, suggestedModel, vendors } from '@/config/models'
+import type { ApiResponse, EffectiveModel, Provider } from '@/types'
 import PageHeading from '@/components/ui/PageHeading.vue'
 import PageState from '@/components/ui/PageState.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
-const user = useUserStore(),
-  ui = useUiStore(),
-  { data, loading, error, errorCode, reload } = useResource<{ items: Provider[] }>(
-    '/providers',
-    false,
-  )
-const open = ref(false),
-  selected = ref<Provider | null>(null),
-  busy = ref(false),
-  failure = ref(''),
-  testing = ref(''),
-  testResults = reactive<Record<string, string>>({})
+
+const user = useUserStore()
+const ui = useUiStore()
+const admin = computed(() => user.userInfo?.role === 'admin')
+const company = ref(false)
+const endpoint = (path = '') => '/providers' + path + (company.value ? '' : '?scope=personal')
+const { data, loading, error, errorCode, reload } = useResource<{
+  items: Provider[]
+  effective?: EffectiveModel[]
+}>(() => endpoint())
+const open = ref(false)
+const selected = ref<Provider | null>(null)
+const busy = ref(false)
+const failure = ref('')
+const testing = ref('')
+const locked = computed(() => busy.value || loading.value || !!testing.value)
+const testResults = reactive<Record<string, string>>({})
 const form = reactive({
-  type: 'llm',
-  service: 'siliconflow',
-  name: '',
-  key: '',
-  model: '',
-  embedding_model: 'text-embedding-v4',
-  source: 'environment',
-  replaceKey: false,
-  isDefault: false,
+  type: 'llm', service: 'dashscope', model: '', embedding_model: '', name: '', key: '',
+  keyFrom: '', source: 'stored', replaceKey: false, isDefault: true,
 })
-const adding = computed(() => selected.value === null)
-const defaults: Record<string, string> = {
-    llm: 'qwen-plus',
-    image: 'qwen-image-3.0-pro',
-    video: 'wan3.0-video',
-  },
-  types: Record<string, string> = { llm: '语言模型', image: '图片生成', video: '视频生成' }
-const keyLabels: Record<string, string> = {
-  empty: '未保存工作空间密钥',
-  encrypted: '已加密保存',
-  legacy: '旧格式 · 保存时加密',
-  unavailable: '无法解密 · 请重新保存密钥',
+const adding = computed(() => !selected.value)
+const allowServer = computed(() => company.value && form.service === 'dashscope' && user.userInfo?.environment_credentials)
+const existingKeys = computed(() => adding.value && !company.value
+  ? data.value?.items.filter(p => p.key_status === 'encrypted' && service(p) === form.service) || [] : [])
+const labels: Record<string, string> = {
+  pending: '需重新保存', missing_key: '缺少密钥', invalid_config: '需更新配置',
 }
-const runtimeLabels: Record<string, string> = {
-  pending: '待保存应用',
-  ready: '配置可用于调用，连通性待测试',
-  missing_key: '缺少可用凭据',
-  invalid_config: '配置无效，请重新保存',
+const icons: Record<string, string> = { llm: 'spark', image: 'image', video: 'video' }
+const config = (p: Provider) => p.effective_config || p.config || {}
+const service = (p: Provider) => String(config(p).service || 'dashscope')
+const vendor = (key?: string | null) => vendors[key || '']?.name || '未知厂商'
+
+watch(admin, (allowed) => {
+  if (!allowed && company.value) {
+    company.value = false
+    open.value = false
+    void reload()
+  }
+})
+function changeScope(shared: boolean) {
+  if (locked.value || company.value === shared || (shared && !admin.value)) return
+  company.value = shared
+  void reload()
 }
-watch(
-  () => user.userInfo?.role,
-  (role) => {
-    if (role === 'admin') void reload()
-  },
-  { immediate: true },
-)
-function setNewModelDefaults() {
+function setDefaults() {
   if (form.type !== 'llm') form.service = 'dashscope'
-  const siliconflow = form.service === 'siliconflow'
-  form.model = siliconflow ? 'Qwen/Qwen3.5-4B' : defaults[form.type]
-  form.embedding_model = siliconflow ? 'BAAI/bge-m3' : 'text-embedding-v4'
-  form.source = siliconflow || !user.userInfo?.environment_credentials ? 'stored' : 'environment'
+  form.model = suggestedModel(form.type, form.service)
+  form.embedding_model = vendors[form.service].embedding
+  form.source = 'stored'
   form.key = ''
+  form.keyFrom = ''
+  form.isDefault = !company.value || !data.value?.items.some(p => p.type === form.type && p.is_default)
 }
-function startAdd() {
-  selected.value = null
-  Object.assign(form, { type: 'llm', service: 'siliconflow', name: '', isDefault: false, replaceKey: false })
-  setNewModelDefaults()
-  failure.value = ''
-  open.value = true
-}
-function start(provider: Provider) {
-  selected.value = provider
-  const config = provider.effective_config || provider.config || {}
-  Object.assign(form, {
-    type: provider.type,
-    service: String(config.service || 'dashscope'),
-    name: provider.name,
-    key: '',
-    model: String(config.model || defaults[provider.type] || ''),
-    embedding_model: String(config.embedding_model || 'text-embedding-v4'),
-    source:
-      !user.userInfo?.environment_credentials || (provider.configuration_status === 'pending' && provider.has_key)
-        ? 'stored'
-        : String(config.credential_source || 'environment'),
-    replaceKey: false,
-    isDefault: !!provider.is_default,
-  })
+function start(p?: Provider) {
+  selected.value = p || null
+  Object.assign(form, { type: p?.type || 'llm', service: p ? service(p) : 'dashscope',
+    name: p?.name || '', replaceKey: false })
+  setDefaults()
+  if (p) {
+    const cfg = config(p)
+    form.model = String(cfg.model || form.model)
+    form.embedding_model = String(cfg.embedding_model || form.embedding_model)
+    form.isDefault = !!p.is_default
+    if (allowServer.value && !(p.configuration_status === 'pending' && p.has_key))
+      form.source = String(cfg.credential_source || 'stored')
+  }
   failure.value = ''
   open.value = true
 }
 watch(open, (value) => {
   if (!value) {
     form.key = ''
+    form.keyFrom = ''
     selected.value = null
   }
 })
 async function save() {
-  if (busy.value || user.userInfo?.role !== 'admin') return
+  if (busy.value || (company.value && !admin.value)) return
+  const model = form.model.trim()
+  if (!model || (form.type === 'llm' && !form.embedding_model.trim())) {
+    failure.value = '请填写有效的模型 ID。'
+    return
+  }
   busy.value = true
   failure.value = ''
   try {
-    const config = {
-      name: form.name.trim(),
+    const values = {
+      name: form.name.trim() || model.slice(0, 64),
       config: {
         ...(adding.value ? { service: form.service } : {}),
-        model: form.model.trim(),
-        credential_source: form.source,
+        model, credential_source: form.source,
         ...(form.type === 'llm' ? { embedding_model: form.embedding_model.trim() } : {}),
       },
       is_default: form.isDefault ? 1 : 0,
     }
     if (selected.value) {
-      await client.put(`/providers/${selected.value.id}`, {
-        ...config,
-        ...(form.replaceKey ? { api_key: form.key.trim() } : {}),
+      await client.put(endpoint('/' + selected.value.id), {
+        ...values,
+        ...(form.replaceKey || form.key.trim() ? { api_key: form.key.trim() } : {}),
       })
       delete testResults[selected.value.id]
     } else {
-      await client.post('/providers', {
-        ...config,
-        type: form.type,
-        ...(form.source === 'stored' ? { api_key: form.key.trim() } : {}),
-      })
+      const key = form.keyFrom ? { key_from: form.keyFrom } : { api_key: form.key.trim() }
+      await client.post(endpoint(), { ...values, type: form.type, ...(form.source === 'stored' ? key : {}) })
     }
-    const applied = form.isDefault
     open.value = false
-    ui.notify(
-      applied ? '配置已保存，后续新任务将使用此配置。' : '配置已保存为备用，可单独测试。',
-      'info',
-    )
+    ui.notify(form.isDefault
+      ? company.value ? '已保存企业默认模型，成员的个人选择保持不变。' : '已选用该模型，后续新请求将使用你的密钥。'
+      : '配置已保存为备用，可单独测试。')
     await reload()
   } catch (e) {
     failure.value = errorMessage(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function toggle(p: Provider) {
+  if (locked.value) return
+  if (company.value && !(await ui.confirm('切换企业默认模型',
+    '未设置个人模型的成员将在新请求中使用 ' + p.name + '。已提交的任务保持原配置。', '设为企业默认'))) return
+  busy.value = true
+  try {
+    await client.put(endpoint('/' + p.id), { is_default: p.is_default ? 0 : 1 })
+    ui.notify(p.is_default ? '已切回企业默认，请核对当前模型。' : '已切换' + modelTypes[p.type] + '模型。')
+    await reload()
+  } catch (e) {
+    ui.notify(errorMessage(e), 'error')
+  } finally {
+    busy.value = false
+  }
+}
+async function remove(p: Provider) {
+  if (locked.value || company.value || !(await ui.confirm('删除个人模型',
+    '将移除“' + p.name + '”及该配置保存的密钥。' + (p.is_default ? '后续请求将改用企业默认。' : '') +
+    '已提交的任务和其他配置不受影响。', '删除模型', true))) return
+  busy.value = true
+  try {
+    await client.delete(endpoint('/' + p.id))
+    delete testResults[p.id]
+    ui.notify('已删除个人模型。')
+    await reload()
+  } catch (e) {
+    ui.notify(errorMessage(e), 'error')
   } finally {
     busy.value = false
   }
@@ -147,11 +165,11 @@ function refreshConfigurations() {
 }
 async function test(provider: Provider) {
   if (testing.value) return
-  const siliconflow = (provider.effective_config || provider.config)?.service === 'siliconflow'
+  const withEmbedding = provider.type === 'llm' && service(provider) !== 'dashscope'
   if (
     !(await ui.confirm(
       '测试所选配置',
-      siliconflow
+      withEmbedding
         ? '将用已保存的配置发送一条短文本和一条向量请求，可能产生费用。'
         : '将使用这条已保存配置的模型与凭据调用服务，可能产生费用。',
       '开始模型测试',
@@ -170,7 +188,7 @@ async function test(provider: Provider) {
         embedding_model?: string
         embedding_dimensions?: number
       }>
-    >(`/providers/${provider.id}/test`, undefined, { timeout: 100_000 })
+    >(endpoint('/' + provider.id + '/test'), undefined, { timeout: 180_000 })
     const result = data.data
     testResults[provider.id] =
       result.status === 'success'
@@ -184,225 +202,142 @@ async function test(provider: Provider) {
 }
 </script>
 <template>
-  <PageHeading
-    title="模型服务"
-    description="按用途管理模型、凭据和默认配置。"
-  >
-    <button
-      v-if="!error && user.userInfo?.role === 'admin'"
-      class="btn btn-secondary"
-      :disabled="loading || !!testing"
-      @click="refreshConfigurations"
-    >
-      <AppIcon name="refresh" :size="16" />
-      刷新配置
-    </button>
-    <button
-      v-if="user.userInfo?.role === 'admin'"
-      class="btn btn-primary"
-      :disabled="!!testing || busy"
-      @click="startAdd"
-    >
-      <AppIcon name="plus" :size="17" />
-      添加模型
+  <PageHeading title="模型服务" :description="company
+    ? '企业默认供未单独选择模型的成员使用，调用费用由企业账号承担。'
+    : '个人模型仅自己可用。未单独选择的用途沿用企业默认。'">
+    <button class="btn btn-primary" :disabled="locked" @click="start()">
+      <AppIcon name="plus" :size="17" /> 添加模型
     </button>
   </PageHeading>
-  <div class="notice mb-5">
-    <AppIcon name="info" :size="19" />
-    <span>
-      默认配置仅对新任务生效。保存配置不会调用模型，测试可能产生费用。
-    </span>
+  <div v-if="admin" class="model-scope" role="group" aria-label="配置范围">
+    <button :aria-pressed="!company" :disabled="locked" @click="changeScope(false)">我的模型</button>
+    <button :aria-pressed="company" :disabled="locked" @click="changeScope(true)">企业默认</button>
   </div>
-  <PageState
-    :loading="loading"
-    :error="user.userInfo?.role !== 'admin' ? '此页面需要管理员权限。' : error"
-    :error-code="user.userInfo?.role !== 'admin' ? 403 : errorCode"
-    :empty="!data?.items.length"
-    title="尚无模型配置记录"
-    description="请添加语言、图片和视频模型，并分别设为默认。语言模型同时配置向量模型，供品牌知识库使用。"
-    icon="spark"
-    @retry="reload()"
-  >
-    <div class="three-grid">
-      <article v-for="provider in data?.items" :key="provider.id" class="card provider-card">
-        <div class="row">
-          <span class="provider-mark" :class="'provider-' + provider.type">
-            <AppIcon
-              :name="
-                provider.type === 'llm' ? 'spark' : provider.type === 'image' ? 'image' : 'video'
-              "
-              :size="23"
-            />
-          </span>
-          <div>
-            <p class="text-muted text-sm">{{ types[provider.type] || provider.type }}</p>
-            <h2>{{ provider.effective_config?.model || provider.config?.model || '尚未指定' }}</h2>
+  <PageState :loading="loading" :error="error" :error-code="errorCode" @retry="reload()">
+    <section v-if="!company && data?.effective?.length" class="model-summary panel" aria-label="当前使用">
+      <div v-for="item in data.effective" :key="item.type" class="model-item">
+        <span class="provider-mark" :class="'provider-' + item.type">
+          <AppIcon :name="icons[item.type]" :size="21" />
+        </span>
+        <div class="model-detail">
+          <div class="model-label">{{ modelTypes[item.type] }}
+            <span v-if="item.source !== 'none'" class="model-source" :class="{ mine: item.source === 'personal' }">
+              {{ item.source === 'personal' ? '个人' : '企业默认' }}
+            </span>
+          </div>
+          <strong>{{ item.model || '尚未配置' }}</strong>
+          <p v-if="item.runtime_status !== 'ready'" class="model-warning">
+            {{ item.source === 'none' ? '添加后即可选用' : labels[item.runtime_status] || '请检查配置' }}
+          </p>
+          <p v-else>{{ vendor(item.service) }}</p>
+        </div>
+      </div>
+    </section>
+    <section class="panel model-list">
+      <header class="panel-heading">
+        <h2>{{ company ? '企业模型' : '个人模型' }}</h2>
+        <button class="model-action" aria-label="刷新配置" title="刷新配置" :disabled="locked" @click="refreshConfigurations">
+          <AppIcon name="refresh" :size="17" />
+        </button>
+      </header>
+      <div v-if="!data?.items.length" class="model-empty">
+        <span class="provider-mark"><AppIcon name="spark" :size="23" /></span>
+        <h3>{{ company ? '还没有企业模型' : '还没有个人模型' }}</h3>
+        <p>{{ company ? '添加后设为企业默认，成员即可使用。' : '选择「添加模型」，填入自己的 API Key。' }}</p>
+      </div>
+      <article v-for="p in data?.items" :key="p.id" class="model-row">
+        <div class="model-info">
+          <span class="provider-mark" :class="'provider-' + p.type"><AppIcon :name="icons[p.type]" :size="19" /></span>
+          <div class="model-detail">
+            <div class="model-title">
+              <h3>{{ p.name }}</h3>
+              <span v-if="p.runtime_status !== 'ready'" class="model-warning">{{ labels[p.runtime_status || ''] || '请检查' }}</span>
+              <span v-else-if="p.is_default" class="model-source mine">{{ company ? '企业默认' : '使用中' }}</span>
+            </div>
+            <p>{{ vendor(service(p)) }} · {{ modelTypes[p.type] }}<template v-if="config(p).model && config(p).model !== p.name"> · {{ config(p).model }}</template></p>
           </div>
         </div>
-        <div class="row wrap mt-4">
-          <span class="badge" :class="provider.is_active ? 'status-success' : 'badge-neutral'">
-            {{
-              provider.configuration_status === 'pending'
-                ? '待保存应用'
-                : provider.is_active
-                  ? '默认配置'
-                  : '备用配置'
-            }}
-          </span>
-        </div>
-        <dl class="details-list">
-          <div>
-            <dt>配置名称</dt>
-            <dd><h3>{{ provider.name }}</h3></dd>
-          </div>
-          <div v-if="provider.type === 'llm' && (provider.effective_config || provider.config)?.embedding_model">
-            <dt>向量模型</dt>
-            <dd>{{ (provider.effective_config || provider.config)?.embedding_model }}</dd>
-          </div>
-          <div>
-            <dt>凭据来源</dt>
-            <dd>
-              {{
-                (provider.effective_config || provider.config)?.credential_source === 'stored'
-                  ? '当前工作空间的加密密钥'
-                  : user.userInfo?.environment_credentials ? '服务端默认凭据' : '请配置企业密钥'
-              }}
-            </dd>
-          </div>
-          <div>
-            <dt>工作空间密钥</dt>
-            <dd>{{ keyLabels[provider.key_status || ''] || '状态暂不可用' }}</dd>
-          </div>
-          <div>
-            <dt>适配器</dt>
-            <dd>{{ provider.adapter || '以服务端返回为准' }}</dd>
-          </div>
-        </dl>
-        <p class="field-hint mb-4">
-          {{ runtimeLabels[provider.runtime_status || ''] || '请刷新以获取配置状态' }}
-        </p>
-        <p v-if="provider.configuration_status === 'pending'" class="notice notice-warning">
-          旧配置尚未应用。请重新保存以确认模型与凭据来源。
-        </p>
-        <div class="row wrap">
-          <button
-            class="btn btn-secondary btn-sm"
-            :disabled="
-              !!testing ||
-              provider.configuration_status !== 'applied' ||
-              ['missing_key', 'invalid_config'].includes(provider.runtime_status || '')
-            "
-            @click="test(provider)"
-          >
-            <AppIcon name="wifi" :size="14" />
-            {{ testing === provider.id ? '测试中…' : '测试所选配置' }}
+        <div class="model-actions">
+          <button v-if="!p.is_default || !company" class="model-action model-use"
+            :disabled="locked || (!p.is_default && p.runtime_status !== 'ready')" @click="toggle(p)">
+            {{ p.is_default ? '用企业默认' : company ? '设为默认' : '使用' }}
           </button>
-          <button class="btn btn-primary btn-sm" :disabled="!!testing" @click="start(provider)">
-            <AppIcon name="settings" :size="14" />
-            编辑配置
+          <button class="model-action" aria-label="测试所选配置" :disabled="locked || p.runtime_status !== 'ready'" @click="test(p)">测试</button>
+          <button class="model-action" aria-label="编辑配置" :disabled="locked" @click="start(p)">编辑</button>
+          <button v-if="!company" class="model-action model-delete" aria-label="删除个人模型" title="删除个人模型" :disabled="locked" @click="remove(p)">
+            <AppIcon name="trash" :size="17" />
           </button>
         </div>
-        <p v-if="testResults[provider.id]" class="provider-test-result" role="status">
-          {{ testResults[provider.id] }}
-        </p>
+        <p v-if="testResults[p.id]" role="status" class="provider-test-result">{{ testResults[p.id] }}</p>
+        <p v-else-if="testing === p.id" role="status" class="provider-test-result">正在测试连接…</p>
       </article>
-    </div>
+    </section>
+    <p class="model-foot">保存和切换不会调用模型。测试和业务请求可能产生费用，已提交的任务继续使用原配置。</p>
   </PageState>
-  <AppDialog v-model="open" :title="adding ? '添加模型' : '编辑模型配置'" :busy="busy">
-    <form id="provider-edit" class="form-stack" @submit.prevent="save">
-      <p class="notice">API Key 加密保存且不回显。设为默认会影响后续新任务，备用配置可单独测试。</p>
-      <p v-if="failure" class="notice notice-error" role="alert">{{ failure }}</p>
-      <template v-if="adding">
+  <AppDialog v-model="open" :title="adding ? '添加模型' : '编辑模型配置'" :busy="busy"
+    :description="company ? '企业配置 · 选为默认后供成员共用' : '个人配置 · 仅你可以使用和管理'">
+    <form v-if="open" id="provider-edit" class="form-stack" @submit.prevent="save">
+      <p v-if="failure" role="alert" class="form-error">{{ failure }}</p>
+      <div class="model-selects">
         <div class="form-group">
-          <label for="provider-type">模型类型</label>
-          <select id="provider-type" v-model="form.type" class="form-select" :disabled="busy" @change="setNewModelDefaults">
-            <option value="llm">语言与向量</option>
-            <option value="image">图片生成</option>
-            <option value="video">视频生成</option>
+          <label for="provider-type">用途</label>
+          <select id="provider-type" v-model="form.type" class="select" :disabled="busy || !adding" @change="setDefaults">
+            <option v-for="(label, key) in modelTypes" :key="key" :value="key">{{ label }}</option>
           </select>
         </div>
         <div class="form-group">
           <label for="provider-service">服务商</label>
-          <select id="provider-service" v-model="form.service" class="form-select" :disabled="busy" @change="setNewModelDefaults">
-            <option value="dashscope">阿里云百炼</option>
-            <option v-if="form.type === 'llm'" value="siliconflow">硅基流动</option>
+          <select id="provider-service" v-model="form.service" class="select" :disabled="busy || !adding || form.type !== 'llm'" @change="setDefaults">
+            <option v-for="(v, key) in vendors" :key="key" :value="key">{{ v.name }}</option>
           </select>
         </div>
-      </template>
-      <p v-if="form.service === 'siliconflow'" class="field-hint">
-        硅基流动费用以服务商账单为准。项目当前记录文本调用返回的 Token 用量。
-      </p>
-      <div class="form-group">
-        <label for="provider-name">配置名称</label>
-        <input
-          id="provider-name"
-          v-model="form.name"
-          class="form-input"
-          required
-          maxlength="64"
-          :disabled="busy"
-        />
       </div>
       <div class="form-group">
         <label for="provider-model">模型 ID</label>
-        <input
-          id="provider-model"
-          v-model="form.model"
-          class="form-input"
-          required
-          maxlength="128"
-          :disabled="busy"
-        />
-        <p class="field-hint">需使用当前适配器支持的模型；是否可调用以主动测试结果为准。</p>
+        <input id="provider-model" v-model="form.model" class="input" required maxlength="128" :disabled="busy" autocapitalize="off" spellcheck="false" />
+        <span v-if="form.type !== 'llm'" class="field-hint">图片和视频目前仅支持阿里云百炼。</span>
       </div>
-      <div v-if="form.type === 'llm'" class="form-group">
-        <label for="provider-embedding">向量模型 ID</label>
-        <input
-          id="provider-embedding"
-          v-model="form.embedding_model"
-          class="form-input"
-          required
-          maxlength="128"
-          :disabled="busy"
-        />
-        <p class="field-hint">
-          向量模型需支持 1024
-          维。更换后，旧模型的知识向量不会混入检索，需重新录入或重建；保存配置不会自动调用模型重建。
-        </p>
-      </div>
-      <div class="form-group">
+      <div v-if="allowServer" class="form-group">
         <label for="provider-source">凭据来源</label>
-        <select id="provider-source" v-model="form.source" class="form-select" :disabled="busy">
-          <option v-if="form.service !== 'siliconflow' && user.userInfo?.environment_credentials" value="environment">使用服务端默认凭据</option>
-          <option value="stored">使用当前工作空间的密钥</option>
+        <select id="provider-source" v-model="form.source" class="select" :disabled="busy" @change="form.key = ''; form.replaceKey = false">
+          <option value="stored">使用企业密钥</option>
+          <option value="environment">使用服务端默认凭据</option>
         </select>
       </div>
-      <p v-if="selected?.key_status === 'legacy'" class="notice notice-warning">
-        这条旧格式密钥会在保存时加密，无需重新填写。旧配置需保存后才应用。
-      </p>
-      <label v-if="!adding" class="checkbox-label">
-        <input v-model="form.replaceKey" type="checkbox" :disabled="busy" />
-        替换或清空工作空间 API Key
+      <div v-if="existingKeys.length" class="form-group">
+        <label for="provider-existing">密钥来源</label>
+        <select id="provider-existing" v-model="form.keyFrom" class="select" :disabled="busy" @change="form.key = ''">
+          <option value="">输入新密钥</option>
+          <option v-for="p in existingKeys" :key="p.id" :value="p.id">复用 {{ modelTypes[p.type] }} · {{ p.name }}</option>
+        </select>
+        <span v-if="form.keyFrom" class="field-hint">复制本人的同厂商密钥，之后可以分别更换。</span>
+      </div>
+      <label v-if="!adding && company && selected?.has_key" class="checkbox-label">
+        <input v-model="form.replaceKey" type="checkbox" :disabled="busy" @change="form.key = ''" />替换或清空工作空间 API Key
       </label>
-      <div v-if="adding ? form.source === 'stored' : form.replaceKey" class="form-group">
+      <div v-if="!form.keyFrom && (form.replaceKey || (form.source === 'stored' && (!company || !selected?.has_key)))" class="form-group">
         <label for="provider-key">{{ adding ? 'API Key' : '新 API Key' }}</label>
-        <input
-          id="provider-key"
-          v-model="form.key"
-          class="form-input"
-          type="password"
-          autocomplete="new-password"
-          :required="adding"
-          :disabled="busy"
-        />
-        <p v-if="!adding" class="field-hint">
-          留空并保存会清除密钥。如果选择工作空间凭据，清空后不会自动改用服务端密钥。
-        </p>
+        <input id="provider-key" v-model="form.key" class="input" type="password" autocomplete="new-password"
+          :placeholder="selected?.has_key && !form.replaceKey ? '留空保留现有密钥' : '粘贴服务商提供的 API Key'"
+          :required="adding || !selected?.has_key || selected?.key_status === 'unavailable'" :disabled="busy" />
+        <p class="field-hint">{{ form.replaceKey ? '留空并保存将清除企业密钥。' : '密钥加密保存，不会再次显示。' }}</p>
       </div>
       <label class="checkbox-label">
         <input v-model="form.isDefault" type="checkbox" :disabled="busy" />
-        设为该类型默认配置
+        {{ company ? '设为该类型默认配置' : '保存后用于我的新请求' }}
       </label>
+      <details class="model-options">
+        <summary>高级设置</summary>
+        <div class="form-group">
+          <label for="provider-name">配置名称</label>
+          <input id="provider-name" v-model="form.name" class="input" :placeholder="form.model" maxlength="64" :disabled="busy" />
+        </div>
+        <div v-if="form.type === 'llm'" class="form-group">
+          <label for="provider-embedding">向量模型 ID</label>
+          <input id="provider-embedding" v-model="form.embedding_model" class="input" maxlength="128" :disabled="busy" />
+          <p class="field-hint">知识库使用 1024 维向量。切换向量模型后，只会检索同模型建立的索引。</p>
+        </div>
+      </details>
     </form>
     <template #footer>
       <button class="btn btn-secondary" :disabled="busy" @click="open = false">取消</button>
@@ -412,3 +347,56 @@ async function test(provider: Provider) {
     </template>
   </AppDialog>
 </template>
+<style scoped>
+.model-scope { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 18px; background: #e9eff7; border-radius: 10px; }
+.model-scope button, .model-action { min-height: 39px; padding: 0 18px; border-radius: 7px; color: var(--text-muted); font-weight: 550; }
+.model-scope button[aria-pressed=true] { background: white; color: var(--primary-hover); box-shadow: 0 1px 4px #17233b16; }
+.model-scope button:hover, .model-action:hover:not(:disabled) { color: var(--primary-hover); background: var(--surface-blue); }
+.model-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 20px; padding: 22px 0; }
+.model-item, .model-info { display: flex; min-width: 0; gap: 14px; align-items: center; }
+.model-item { padding: 2px 24px; align-items: flex-start; }
+.model-item + .model-item { border-left: 1px solid var(--border); }
+.model-detail { min-width: 0; overflow-wrap: anywhere; }
+.model-detail p, .model-foot, .model-empty p { font-size: 13px; color: var(--text-muted); line-height: 1.65; }
+.model-detail strong { display: block; margin: 7px 0 2px; font-size: 16px; font-weight: 600; }
+.model-label, .model-title { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.model-label { color: var(--text-muted); font-size: 13px; }
+.model-source { background: #eff3f8; color: #4b5f77; padding: 2px 8px; border-radius: 5px; font-size: 12px; font-weight: 550; }
+.model-source.mine { color: var(--primary-hover); background: var(--primary-light); }
+.model-detail .model-warning { color: #99500b; font-size: 13px; }
+.model-list .panel-heading { padding-block: 11px; }
+.model-list h3 { font-weight: 600; font-size: 15px; margin: 0; overflow-wrap: anywhere; }
+.model-empty, .model-row { border-top: 1px solid var(--border); }
+.model-empty { display: grid; justify-items: center; gap: 9px; text-align: center; padding: 52px 22px; }
+.model-empty .provider-mark { margin-bottom: 6px; }
+.model-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; padding: 18px 22px; align-items: center; }
+.model-title { margin-bottom: 4px; }
+.model-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.model-action { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; padding: 0 12px; }
+.model-use { color: var(--primary-hover); background: var(--surface-blue); }
+.model-delete:hover:not(:disabled) { color: #b52435; background: #fff0ef; }
+.provider-test-result { grid-column: 1/-1; margin-top: 0; }
+.model-foot { margin-top: 15px; }
+.model-selects { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.model-options { border-top: 1px solid var(--border); }
+.model-options summary { color: var(--text-muted); cursor: pointer; padding: 14px 0 0; }
+.model-options .form-group { margin-top: 14px; }
+@media (max-width: 1180px) {
+  .model-item { padding-inline: 15px; gap: 10px; }
+  .model-item .provider-mark { width: 34px; height: 34px; }
+}
+@media (max-width: 760px) {
+  .model-summary, .model-row { grid-template-columns: minmax(0,1fr); padding: 0 16px; }
+  .model-item { padding: 14px 0; align-items: center; gap: 14px; }
+  .model-item + .model-item { border-left: 0; border-top: 1px solid var(--border); }
+  .model-item strong { margin: 3px 0 0; font-size: 15px; }
+  .model-row { padding-block: 16px; }
+  .model-action, .model-scope button { min-height: 44px; min-width: 44px; }
+  .model-actions { justify-content: space-between; }
+  .model-action { padding-inline: 9px; }
+  .model-empty { padding: 32px 15px; }
+}
+@media (max-width: 440px) {
+  .model-selects { grid-template-columns: minmax(0,1fr); }
+}
+</style>

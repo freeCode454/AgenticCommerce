@@ -24,12 +24,11 @@ from app.models.sku import Sku
 from app.models.task import Task
 from app.models.task_execution import TaskExecution
 from app.models.tenant import Tenant
-from app.services.provider_runtime import provider_scope
 from app.services.task_queue import advisory_key, refresh_batch
 from app.services.workflow_checkpoint import (
     mark_unknown_submission,
     recoverable_state,
-    save_provider_snapshot,
+    workflow_providers,
 )
 
 logger = logging.getLogger("task_worker")
@@ -78,8 +77,7 @@ async def execute_workflow(
                 "images",
             )
         }
-    async with provider_scope(tenant_id) as snapshot:
-        await save_provider_snapshot(snapshot)
+    async with workflow_providers(tenant_id, task_id):
         return await app_workflow.ainvoke(
             {
                 "task_id": task_id,

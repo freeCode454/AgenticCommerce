@@ -11,13 +11,17 @@ import asyncio
 import logging
 import math
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 
 import httpx
 
 from app.clients.wan_video import VideoProviderError, WanVideoTransport
 from app.conf.config import settings
-from app.core.provider_context import ProviderServiceName, active_providers
+from app.core.provider_context import (
+    SERVICE_NAMES,
+    ProviderServiceName,
+    active_providers,
+)
 from app.core.task_execution import guard_model_request
 
 logger = logging.getLogger("provider_factory")
@@ -80,7 +84,7 @@ class EmbeddingAccessError(ProviderDiagnosticError):
         }
         default = "请核对 API Key 的地域、向量模型权限及账户额度。"
         hint = hints.get(code, default) if service == "dashscope" and isinstance(code, str) else default
-        label = "硅基流动" if service == "siliconflow" else "百炼"
+        label = SERVICE_NAMES[service]
         super().__init__(f"{label}向量模型访问被拒绝（HTTP {response.status_code}）。{hint}")
 
 
@@ -97,6 +101,12 @@ class QwenLLMClient:
     BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     EMBEDDING_URL = "https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding"
     SILICONFLOW_BASE_URL = "https://api.siliconflow.cn/v1"
+    ENDPOINTS: ClassVar[dict[str, str]] = {
+        "siliconflow": SILICONFLOW_BASE_URL,
+        "openai": "https://api.openai.com/v1",
+        "zhipu": "https://open.bigmodel.cn/api/paas/v4",
+        "dashscope": BASE_URL,
+    }
     FLASH_MODEL = "qwen3.8-flash"
 
     def __init__(
@@ -124,11 +134,13 @@ class QwenLLMClient:
         await guard_model_request()
         start_time = time.time()
         model = self.model or model
-        siliconflow = self.service == "siliconflow"
+        compatible = self.service != "dashscope"
+        label = SERVICE_NAMES[self.service]
+        failure = SiliconFlowCallError if self.service == "siliconflow" else ProviderDiagnosticError
 
         if not self.api_key or self.api_key.strip() == "":
-            if siliconflow:
-                raise SiliconFlowCallError("请配置硅基流动 API Key。")
+            if compatible:
+                raise failure(f"请配置{label} API Key。")
             return self._mock_chat_completion(messages, model)
 
         headers = {
@@ -143,12 +155,12 @@ class QwenLLMClient:
         }
         if response_format:
             payload["response_format"] = response_format
-        dashscope_flash = not siliconflow and model == self.FLASH_MODEL
+        dashscope_flash = not compatible and model == self.FLASH_MODEL
         if dashscope_flash or (
-            siliconflow and model.startswith(("Qwen/Qwen3.5-", "Qwen/Qwen3-"))
+            self.service == "siliconflow" and model.startswith(("Qwen/Qwen3.5-", "Qwen/Qwen3-"))
         ):
             payload["enable_thinking"] = False
-        base = self.SILICONFLOW_BASE_URL if siliconflow else self.BASE_URL
+        base = self.ENDPOINTS[self.service]
         read_seconds = 120.0 if dashscope_flash else 60.0
 
         try:
@@ -163,47 +175,49 @@ class QwenLLMClient:
                     elapsed_ms = int((time.time() - start_time) * 1000)
                     content = data["choices"][0]["message"]["content"]
                     if not isinstance(content, str) or not content.strip():
-                        if siliconflow:
-                            raise SiliconFlowCallError("硅基流动未返回有效文本。")
+                        if compatible:
+                            raise failure(f"{label}未返回有效文本。")
                         raise DashScopeCallError("百炼文本模型未返回有效内容。")
                     usage = data.get("usage") or {}
-                    prompt_tokens = usage.get("prompt_tokens", 0 if siliconflow else 100)
-                    completion_tokens = usage.get("completion_tokens", 0 if siliconflow else 300)
+                    prompt_tokens = usage.get("prompt_tokens", 0 if compatible else 100)
+                    completion_tokens = usage.get("completion_tokens", 0 if compatible else 300)
                     return {
                         "content": content,
                         "prompt_tokens": prompt_tokens,
                         "completion_tokens": completion_tokens,
-                        "cost": 0.0 if siliconflow else prompt_tokens * 0.000004 + completion_tokens * 0.000012,
+                        "cost": 0.0 if compatible else prompt_tokens * 0.000004 + completion_tokens * 0.000012,
                         "elapsed_ms": elapsed_ms,
                         "model": model,
                         "is_mock": 0,
                     }
                 logger.warning("Chat API failed (%s, HTTP %s)", self.service, resp.status_code)
-                if siliconflow:
-                    raise SiliconFlowCallError(f"硅基流动文本请求失败（HTTP {resp.status_code}）。请核对模型、API Key 和账户额度。")
+                if compatible:
+                    raise failure(f"{label}文本请求失败（HTTP {resp.status_code}）。请核对模型、API Key 和账户额度。")
                 raise DashScopeCallError.rejected(resp, "文本")
         except httpx.ReadTimeout:
-            provider = "硅基流动" if siliconflow else "百炼"
-            error_type = SiliconFlowCallError if siliconflow else DashScopeCallError
+            provider = SERVICE_NAMES[self.service]
+            error_type = failure if compatible else DashScopeCallError
             logger.warning("Chat read timed out (%s, %.0fs)", self.service, read_seconds)
             raise error_type(f"等待{provider}文本模型响应超时（{read_seconds:.0f} 秒），请稍后重试。") from None
         except ProviderCallError:
             raise
         except (httpx.RequestError, ValueError, TypeError, KeyError, IndexError) as e:
             logger.error("Chat API failed (%s, %s)", self.service, type(e).__name__)
-            if siliconflow:
-                raise SiliconFlowCallError("硅基流动文本服务暂不可用，请稍后重试。") from None
+            if compatible:
+                raise failure(f"{label}文本服务暂不可用，请稍后重试。") from None
             raise DashScopeCallError("百炼文本服务暂不可用或响应无效，请稍后重试。") from None
 
     async def get_embedding(self, text: str, model: str = "text-embedding-v4") -> List[float]:
         """Return a finite 1024-dimensional vector for the configured model."""
         await guard_model_request()
         model = self.embedding_model or model
-        siliconflow = self.service == "siliconflow"
+        compatible = self.service != "dashscope"
+        label = SERVICE_NAMES[self.service]
+        failure = SiliconFlowCallError if self.service == "siliconflow" else ProviderDiagnosticError
         if not self.api_key or self.api_key.strip() == "":
             # 伪归一化向量 (1024 维)
-            if siliconflow:
-                raise SiliconFlowCallError("请配置硅基流动 API Key。")
+            if compatible:
+                raise failure(f"请配置{label} API Key。")
             ensure_mock_allowed()
             return [0.03125] * 1024
 
@@ -211,9 +225,11 @@ class QwenLLMClient:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        if siliconflow:
-            url = self.SILICONFLOW_BASE_URL + "/embeddings"
+        if compatible:
+            url = self.ENDPOINTS[self.service] + "/embeddings"
             payload = {"model": model, "input": text}
+            if self.service in ("openai", "zhipu"):
+                payload["dimensions"] = 1024
         else:
             url = self.EMBEDDING_URL
             payload = {"model": model, "input": {"texts": [text]}, "parameters": {"dimension": 1024}}
@@ -226,26 +242,26 @@ class QwenLLMClient:
                 )
                 if resp.status_code == 200:
                     data = resp.json()
-                    vector = data["data"][0]["embedding"] if siliconflow else data["output"]["embeddings"][0]["embedding"]
+                    vector = data["data"][0]["embedding"] if compatible else data["output"]["embeddings"][0]["embedding"]
                     if not isinstance(vector, list) or len(vector) != 1024 or not all(type(v) in (int, float) and math.isfinite(v) for v in vector):
-                        if siliconflow:
-                            raise SiliconFlowCallError("硅基流动向量模型需返回有效的 1024 维向量，请核对模型 ID。")
+                        if compatible:
+                            raise failure(f"{label}向量模型需返回有效的 1024 维向量，请核对模型 ID。")
                         raise ProviderCallError("Invalid embedding dimension or value")
                     return vector
                 else:
                     logger.warning("Embedding API failed (HTTP %s)", resp.status_code)
-                    if resp.status_code in (401, 403) and (siliconflow or settings.is_production or not settings.ALLOW_MOCK_ASSETS):
+                    if resp.status_code in (401, 403):
                         raise EmbeddingAccessError(resp, self.service)
-                    if siliconflow:
-                        raise SiliconFlowCallError(f"硅基流动向量请求失败（HTTP {resp.status_code}）。请核对模型和账户额度。")
-        except (EmbeddingAccessError, SiliconFlowCallError):
+                    if compatible:
+                        raise failure(f"{label}向量请求失败（HTTP {resp.status_code}）。请核对模型和账户额度。")
+                    raise DashScopeCallError.rejected(resp, "向量")
+        except ProviderDiagnosticError:
             raise
-        except Exception as e:
+        except (httpx.RequestError, ValueError, TypeError, KeyError, IndexError, ProviderCallError) as e:
             logger.warning("Embedding API failed (%s)", type(e).__name__)
-        if siliconflow:
-            raise SiliconFlowCallError("硅基流动向量服务暂不可用，请稍后重试。")
-        ensure_mock_allowed()
-        return [0.03125] * 1024
+        if compatible:
+            raise failure(f"{label}向量服务暂不可用，请稍后重试。")
+        raise DashScopeCallError("百炼向量服务暂不可用或返回维度错误，请核对向量模型。")
 
     def _mock_chat_completion(self, messages: List[Dict[str, str]], model: str) -> Dict[str, Any]:
         """针对电商多智能体业务构建的高拟真 Mock 文本"""

@@ -109,6 +109,6 @@ async def run_compliance_check(
 ):
     """一键实时合规筛查接口 (检测广告法、绝对化词汇、侵权违禁词)"""
     from app.services.provider_runtime import provider_scope
-    async with provider_scope(user_tenant["tenant_id"], db, kinds=("llm",)):
+    async with provider_scope(user_tenant["tenant_id"], db, kinds=("llm",), user_id=user_tenant["user_id"]):
         result = await ComplianceService.run_realtime_check(req.title, req.content, req.target_platform)
     return {"code": 200, "data": result, "message": "合规检测完毕"}

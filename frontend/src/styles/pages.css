@@ -740,28 +740,6 @@
 }
 .provider-image { color: #067b6f; background: #dcf7f0; }
 .provider-video { color: #6947cf; background: #efeaff; }
-.provider-card > .row > div { min-width: 0; }
-.provider-card {
-  display: flex;
-  flex-direction: column;
-}
-.provider-card .details-list {
-  align-content: start;
-  margin: 16px 0;
-  flex: 1;
-}
-.provider-card .details-list h3 {
-  font: inherit;
-  overflow-wrap: anywhere;
-}
-.provider-card h2 {
-  font-size: 17px;
-  font-weight: 550;
-}
-.provider-card .details-list > div {
-  gap: 12px;
-  flex-wrap: wrap;
-}
 .provider-test-result {
   margin-top: 16px;
   padding: 12px;

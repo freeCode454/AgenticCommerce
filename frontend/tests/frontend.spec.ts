@@ -54,14 +54,15 @@ test('401 统一清理身份并保留返回路径', async ({ page }) => {
   expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull()
 })
 
-test('管理员菜单与直接路由权限，接口 403 状态', async ({ page }) => {
+test('成员可打开个人模型，企业配置入口隐藏，接口 403 状态', async ({ page }) => {
   const h = await setup(page, { role: 'operator' })
   await page.goto('/dashboard')
   await ready(page)
-  await expect(page.locator('.sidebar').getByRole('link', { name: '模型服务' })).toHaveCount(0)
-  await page.goto('/providers')
-  await expect(page).toHaveURL(/\/forbidden$/)
-  await expect(page.getByRole('heading', { name: '暂无访问权限' })).toBeVisible()
+  await page.locator('.sidebar').getByRole('link', { name: '模型服务' }).click()
+  await ready(page)
+  await expect(page).toHaveURL(/\/providers$/)
+  await expect(page.getByRole('button', { name: '企业默认', exact: true })).toHaveCount(0)
+  expect(h.requests.filter(r => r.path === '/providers').map(r => r.query.get('scope'))).toEqual(['personal'])
   h.handler = async (route, path) => {
     if (path !== '/assets') return false
     await route.fulfill({ status: 403, json: { detail: 'Forbidden' } })
@@ -461,9 +462,12 @@ test('管理员从空列表添加硅基流动模型并主动测试文本和向�
     return false
   }
   await page.goto('/providers')
+  await page.getByRole('button', { name: '企业默认', exact: true }).click()
   await page.getByRole('button', { name: '添加模型', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '添加模型', exact: true })
-  await expect(dialog.getByLabel('服务商')).toHaveValue('siliconflow')
+  await dialog.getByLabel('服务商').selectOption('siliconflow')
+  await dialog.getByText('高级设置').click()
+  await dialog.getByRole('checkbox', { name: '设为该类型默认配置' }).uncheck()
   await expect(dialog.getByLabel('模型 ID', { exact: true })).toHaveValue(config.model)
   await expect(dialog.getByLabel('向量模型 ID')).toHaveValue(config.embedding_model)
   await dialog.getByLabel('配置名称').fill('硅基流动备用')
@@ -503,14 +507,16 @@ test('租户模型配置保存生效，所选配置付费测试需主动确认',
     return false
   }
   await page.goto('/providers')
+  await page.getByRole('button', { name: '企业默认', exact: true }).click()
   await ready(page)
   expect(h.writes).toHaveLength(0)
   await page.getByRole('button', { name: '编辑配置' }).click()
   const dialog = page.getByRole('dialog', { name: '编辑模型配置' })
+  await dialog.getByText('高级设置').click()
   await dialog.getByLabel('配置名称').fill('Offline model service')
   await dialog.getByRole('button', { name: '保存配置' }).click()
   await expect(
-    page.getByText('配置已保存，后续新任务将使用此配置。', { exact: true }),
+    page.getByText('已保存企业默认模型，成员的个人选择保持不变。', { exact: true }),
   ).toBeVisible()
   expect(h.writes[0].body).not.toHaveProperty('api_key')
   await page.getByRole('button', { name: '测试所选配置' }).click()
@@ -523,6 +529,7 @@ test('租户模型配置保存生效，所选配置付费测试需主动确认',
   ).toBeVisible()
   expect(h.writes[1].path).toBe('/providers/provider-1/test')
   await page.getByRole('button', { name: '编辑配置' }).click()
+  await dialog.getByText('高级设置').click()
   await dialog.getByLabel('配置名称').fill('Updated offline model')
   await dialog.getByRole('button', { name: '保存配置', exact: true }).click()
   await expect(
@@ -735,9 +742,11 @@ test('模型编辑可选择工作空间凭据，关闭后清除输入密钥', as
     return false
   }
   await page.goto('/providers')
+  await page.getByRole('button', { name: '企业默认', exact: true }).click()
   await ready(page)
   await page.getByRole('button', { name: '编辑配置' }).click()
   const dialog = page.getByRole('dialog', { name: '编辑模型配置' })
+  await dialog.getByText('高级设置').click()
   await dialog.getByLabel('配置名称').fill('Offline configured model')
   await dialog.getByLabel('模型 ID', { exact: true }).fill('offline-model')
   await dialog.getByLabel('凭据来源').selectOption('stored')

@@ -53,7 +53,7 @@ class KnowledgeService(BaseService):
         self.session.add(doc)
 
         # Embedding 计算
-        async with provider_scope(tenant_id, self.session, kinds=("llm",)):
+        async with provider_scope(tenant_id, self.session, kinds=("llm",), user_id=user_id):
             llm_client = ProviderFactory.get_llm_client()
             embedding = await llm_client.get_embedding(content)
             embedding_model = llm_client.embedding_model or "text-embedding-v4"
@@ -91,9 +91,9 @@ class KnowledgeService(BaseService):
             "chunks": [{"id": c.id, "index": c.chunk_index, "content": c.content} for c in chunks],
         }
 
-    async def vector_search(self, tenant_id: str, query_text: str, top_k: int = 3) -> list:
+    async def vector_search(self, tenant_id: str, query_text: str, top_k: int = 3, user_id: str | None = None) -> list:
         """向量相似度检索"""
-        async with provider_scope(tenant_id, self.session, kinds=("llm",)):
+        async with provider_scope(tenant_id, self.session, kinds=("llm",), user_id=user_id):
             llm_client = ProviderFactory.get_llm_client()
             q_vec = await llm_client.get_embedding(query_text)
             embedding_model = llm_client.embedding_model or "text-embedding-v4"

@@ -75,5 +75,5 @@ async def test_vector_search(
 ):
     """测试向量相似度召回 (RAG 调试)"""
     svc = KnowledgeService(db)
-    results = await svc.vector_search(user_tenant["tenant_id"], req.query_text, req.top_k)
+    results = await svc.vector_search(user_tenant["tenant_id"], req.query_text, req.top_k, user_id=user_tenant["user_id"])
     return {"code": 200, "data": {"query": req.query_text, "results": results}, "message": "检索完成"}

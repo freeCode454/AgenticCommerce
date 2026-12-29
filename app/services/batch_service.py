@@ -12,6 +12,7 @@ from app.models.base import generate_uuid32
 from app.models.batch import Batch
 from app.models.sku import Sku
 from app.models.task import Task
+from app.core.provider_context import ProviderSnapshot
 from app.services.base import BaseService
 from app.services.task_queue import deduplicate, enqueue
 
@@ -38,6 +39,7 @@ class BatchService(BaseService):
         self, tenant_id: str, user_id: str,
         name: str, sku_ids: List[str], config: Dict[str, Any] = None,
         request_key: str | None = None,
+        providers: ProviderSnapshot | None = None,
     ) -> dict:
         """创建批次 + 批量创建 Task 记录，返回各 task 信息供路由层调度工作流"""
         if not sku_ids:
@@ -79,7 +81,7 @@ class BatchService(BaseService):
                 retry_count=0, config=config or {}, created_by=user_id,
             )
             self.session.add(task)
-            enqueue(self.session, task, user_id)
+            enqueue(self.session, task, user_id, providers=providers)
             task_infos.append({"task_id": task_id, "sku_id": sku_id, "config": config or {}})
 
         await self.session.commit()

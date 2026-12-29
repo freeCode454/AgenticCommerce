@@ -204,6 +204,11 @@ export async function setup(
         tenant_name: '自动化验收工作空间',
         dependencies: empty ? {} : { postgres: 'ready', redis: 'ready', storage: 'unavailable' },
       })
+    if (path === '/providers/effective') return send({ effective: [
+      { type: 'llm', service: 'openai', model: 'qa-language', source: 'personal', runtime_status: 'ready' },
+      { type: 'image', service: 'dashscope', model: 'qa-image', source: 'workspace', runtime_status: 'ready' },
+      { type: 'video', service: 'dashscope', model: 'qa-video', source: 'workspace', runtime_status: 'ready' },
+    ] })
     if (path === '/providers')
       return send({
         items: empty
@@ -213,7 +218,7 @@ export async function setup(
                 id: 'provider-1',
                 type: 'llm',
                 name: longName,
-                has_key: false,
+                has_key: true,
                 config: { model: 'qa-model', credential_source: 'environment' },
                 configuration_status: 'applied',
                 runtime_status: 'ready',

@@ -86,7 +86,7 @@ async def extract_sku_specs(
 
     svc = SkuService(db)
     from app.services.provider_runtime import provider_scope
-    async with provider_scope(user_tenant["tenant_id"], db, kinds=("llm",)):
+    async with provider_scope(user_tenant["tenant_id"], db, kinds=("llm",), user_id=user_tenant["user_id"]):
         result = await svc.extract_specs(req.description)
     return {
         "code": 200,

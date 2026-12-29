@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GenerationModels from '@/components/ui/GenerationModels.vue'
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import client from '@/api/client'
@@ -174,6 +175,7 @@ async function loadDetail(id: string) {
         <AppIcon name="layers" />
         <span>每件商品生成英文 Amazon 文案、图片与视频。审核未通过时最多重试 2 次。</span>
       </div>
+      <GenerationModels v-if="show" />
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     </form>
     <template #footer>

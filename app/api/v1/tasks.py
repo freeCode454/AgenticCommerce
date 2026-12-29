@@ -60,11 +60,11 @@ async def create_task(
 ):
     """新建生成任务并自动调度 7-Agent 工作流"""
     await require_products(db, user_tenant, [req.sku_id])
-    await check_generation_models(db, user_tenant["tenant_id"])
+    providers = await check_generation_models(db, user_tenant["tenant_id"], user_tenant.get("user_id"))
     svc = TaskService(db)
     try:
         result = await svc.create_task(
-            tenant_id=user_tenant["tenant_id"], user_id=user_tenant.get("user_id"),
+            tenant_id=user_tenant["tenant_id"], user_id=user_tenant.get("user_id"), providers=providers,
             sku_id=req.sku_id, batch_id=req.batch_id, config=req.config.model_dump(), request_key=request_key,
         )
     except TaskConflictError as e:
@@ -113,10 +113,13 @@ async def trigger_task_run(
 ):
     """手动重新触发任务执行"""
     await require_product_for(db, user_tenant, Task, task_id)
-    await check_generation_models(db, user_tenant["tenant_id"])
+    providers = await check_generation_models(db, user_tenant["tenant_id"], user_tenant.get("user_id"))
     svc = TaskService(db)
     try:
-        result = await svc.retrigger_task(user_tenant["tenant_id"], task_id, request_key=request_key)
+        result = await svc.retrigger_task(
+            user_tenant["tenant_id"], task_id, request_key=request_key,
+            user_id=user_tenant.get("user_id"), providers=providers,
+        )
     except TaskConflictError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ValueError as e:

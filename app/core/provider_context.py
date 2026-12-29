@@ -5,7 +5,20 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 ProviderKind = Literal["llm", "image", "video"]
-ProviderServiceName = Literal["dashscope", "siliconflow"]
+ProviderServiceName = Literal["dashscope", "siliconflow", "openai", "zhipu"]
+
+SERVICE_NAMES = {
+    "dashscope": "阿里云百炼",
+    "siliconflow": "硅基流动",
+    "openai": "OpenAI",
+    "zhipu": "智谱 AI",
+}
+DEFAULT_EMBEDDINGS = {
+    "dashscope": "text-embedding-v4",
+    "siliconflow": "BAAI/bge-m3",
+    "openai": "text-embedding-3-small",
+    "zhipu": "embedding-3",
+}
 
 
 @dataclass(frozen=True)

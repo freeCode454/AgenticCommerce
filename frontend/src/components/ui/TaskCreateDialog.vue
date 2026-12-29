@@ -7,6 +7,7 @@ import { errorMessage } from '@/utils/format'
 import type { Sku, ApiResponse } from '@/types'
 import AppDialog from './AppDialog.vue'
 import AppIcon from './AppIcon.vue'
+import GenerationModels from './GenerationModels.vue'
 import SkuPicker from './SkuPicker.vue'
 const props = defineProps<{ modelValue: boolean; sku?: Sku }>()
 const emit = defineEmits<{
@@ -84,6 +85,7 @@ async function submit() {
           </select>
         </div>
       </div>
+      <GenerationModels v-if="modelValue" />
       <p class="disabled-option">
         <AppIcon name="lock" :size="17" />
         当前仅支持 Amazon 完整流程，其他平台及单独生成图片或视频暂未开放。

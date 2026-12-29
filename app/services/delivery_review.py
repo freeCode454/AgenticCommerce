@@ -103,7 +103,7 @@ async def review_copy(
         tenant_id=tenant_id, task_id=task_id, sku_id=task.sku_id, execution_id=task.execution_id,
         request_key=request_key, created_by=user_id, status="reviewing", passed=0, score=0,
     )
-    async with provider_scope(tenant_id, db, kinds=("llm",)):
+    async with provider_scope(tenant_id, db, kinds=("llm",), user_id=user_id):
         if recover_review:
             task.status = "review_required"
             task.error_message = None

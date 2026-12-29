@@ -6,10 +6,12 @@ import json
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.provider_context import ProviderSnapshot
 from app.models.base import generate_uuid32
 from app.models.batch import Batch
 from app.models.task import Task
 from app.models.task_execution import TaskExecution
+from app.services.workflow_checkpoint import encrypt_snapshot
 
 
 class TaskConflictError(ValueError):
@@ -68,6 +70,7 @@ def enqueue(
     task: Task,
     user_id: str | None = None,
     request_key: str | None = None,
+    providers: ProviderSnapshot | None = None,
 ) -> TaskExecution:
     execution = TaskExecution(
         id=generate_uuid32(),
@@ -77,6 +80,8 @@ def enqueue(
         created_by=user_id,
         request_key=request_key,
     )
+    if providers is not None:
+        execution.provider_snapshot_enc = encrypt_snapshot(providers, task.tenant_id, execution.id)
     task.execution_id = execution.id
     task.status = "pending"
     task.current_node = None

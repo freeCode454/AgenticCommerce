@@ -20,6 +20,7 @@ from app.models.sku import Sku
 from app.models.task import Task
 from app.models.task_execution import TaskExecution
 from app.models.task_node_run import TaskNodeRun
+from app.core.provider_context import ProviderSnapshot
 from app.services.base import BaseService
 from app.services.task_queue import (
     TaskConflictError,
@@ -85,6 +86,7 @@ class TaskService(BaseService):
         sku_id: str, batch_id: Optional[str] = None,
         config: Dict[str, Any] = None,
         request_key: str | None = None,
+        providers: ProviderSnapshot | None = None,
     ) -> dict:
         """原子保存任务与排队记录；重复请求复用已有任务"""
         existing, fingerprint = await deduplicate(self.session, Task, tenant_id, request_key, {
@@ -109,7 +111,7 @@ class TaskService(BaseService):
             retry_count=0, config=config or {}, created_by=user_id,
         )
         self.session.add(task)
-        enqueue(self.session, task, user_id)
+        enqueue(self.session, task, user_id, providers=providers)
         await refresh_batch(self.session, tenant_id, batch_id)
         await self.session.commit()
 
@@ -198,7 +200,10 @@ class TaskService(BaseService):
             for r in result.scalars().all()
         ]
 
-    async def retrigger_task(self, tenant_id: str, task_id: str, request_key: str | None = None) -> dict:
+    async def retrigger_task(
+        self, tenant_id: str, task_id: str, request_key: str | None = None,
+        user_id: str | None = None, providers: ProviderSnapshot | None = None,
+    ) -> dict:
         """锁定任务后创建新的持久化执行，阻止重复排队"""
         res = await self.session.execute(
             select(Task).where(Task.id == task_id, Task.tenant_id == tenant_id, Task.is_deleted == 0).with_for_update()
@@ -230,7 +235,7 @@ class TaskService(BaseService):
             TaskConfig.model_validate(task.config or {})
         except ValidationError as error:
             raise TaskConflictError("旧任务的生成配置不再支持，请新建英文 Amazon 完整生成任务。") from error
-        enqueue(self.session, task, request_key=request_key)
+        enqueue(self.session, task, user_id, request_key=request_key, providers=providers)
         await refresh_batch(self.session, tenant_id, task.batch_id)
         await self.session.commit()
         return {"task_id": task_id, "sku_id": task.sku_id, "config": task.config or {}, "status": "pending"}
