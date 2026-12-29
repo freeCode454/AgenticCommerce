@@ -189,8 +189,9 @@ async function test(provider: Provider) {
     description="按用途管理模型、凭据和默认配置。"
   >
     <button
+      v-if="!error && user.userInfo?.role === 'admin'"
       class="btn btn-secondary"
-      :disabled="loading || !!testing || user.userInfo?.role !== 'admin'"
+      :disabled="loading || !!testing"
       @click="refreshConfigurations"
     >
       <AppIcon name="refresh" :size="16" />

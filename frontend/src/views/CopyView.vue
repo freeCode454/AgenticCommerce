@@ -113,7 +113,7 @@ watch(open, (value) => {
     <RouterLink v-if="list.params.task_id" class="text-button" to="/copies">
       查看全部文案
     </RouterLink>
-    <button class="btn btn-secondary" :disabled="list.loading" @click="list.reload()">
+    <button v-if="!list.error" class="btn btn-secondary" :disabled="list.loading" @click="list.reload()">
       <AppIcon name="refresh" :size="16" />
       刷新
     </button>

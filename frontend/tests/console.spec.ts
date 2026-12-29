@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { noOverflow, ready, setup, sku, task } from './fixtures'
 
-test('工作台按最近任务汇总，费用失败可以重载，素材预览和新建批次不写入数据', async ({ page }) => {
+test('工作台只展示概览、最近任务和素材，批次从侧栏进入，失败只重载对应数据', async ({ page }) => {
   const h = await setup(page)
   let costAvailable = false
   h.handler = async (route, path) => {
@@ -18,6 +18,13 @@ test('工作台按最近任务汇总，费用失败可以重载，素材预览�
   }
   await page.goto('/dashboard')
   await ready(page)
+  const main = page.getByRole('main')
+  await expect(main.getByText('快捷操作')).toHaveCount(0)
+  await expect(main.locator('a:not([href^="/workbench/"])')).toHaveCount(0)
+  await expect(main.getByRole('button', { name: /新建|录入|刷新工作台/ })).toHaveCount(0)
+  await expect(main.getByRole('link')).toHaveCount(5)
+  await expect(page.locator('.sidebar a[href="/dashboard"]')).toHaveCount(1)
+  await expect(page.locator('.sidebar a[href="/settings"]')).toHaveCount(0)
   await expect(page.locator('.metric-number').nth(1)).toHaveText(/70\s*项/)
   await expect(page.locator('.metric-number').last()).toHaveText('暂不可用')
   const summary = page.getByRole('region', { name: '最近任务的状态分布' })
@@ -25,17 +32,105 @@ test('工作台按最近任务汇总，费用失败可以重载，素材预览�
   await expect(summary.getByRole('listitem')).toHaveCount(5)
   await expect(summary.getByRole('listitem').filter({ hasText: '执行失败' })).toHaveText(/执行失败\s*1/)
   costAvailable = true
+  const before = h.requests.length
   await page.getByRole('alert').getByRole('button', { name: '重新加载' }).click()
   await expect(page.locator('.metric-number').last()).toHaveText('$0.0120')
+  expect(h.requests.slice(before).map(r => r.path)).toEqual(['/audit/costs'])
+  await expect(main.getByRole('button', { name: '刷新工作台' })).toBeVisible()
   const asset = page.locator('.recent-gallery button').first()
   await asset.click()
   await expect(page.getByRole('dialog', { name: '素材预览' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(asset).toBeFocused()
-  await page.getByRole('link', { name: '新建批次' }).click()
+  await page.locator('.sidebar').getByRole('link', { name: '批量任务' }).click()
+  await page.getByRole('button', { name: '新建批次' }).click()
   await expect(page.getByRole('dialog', { name: '创建批量任务' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/batches$/)
+  expect(h.writes).toHaveLength(0)
+})
+
+test('工作台同时遇到权限限制和请求失败时只重试可恢复的请求', async ({ page }) => {
+  const h = await setup(page)
+  let available = false
+  h.handler = async (route, path) => {
+    if (path === '/audit/costs') {
+      await route.fulfill({ status: 403, json: { detail: '无权访问' } })
+      return true
+    }
+    if (path !== '/assets' || available) return false
+    await route.fulfill({ status: 503, json: { detail: '素材暂不可用' } })
+    return true
+  }
+  await page.goto('/dashboard')
+  await ready(page)
+  await expect(page.locator('.metric-number').last()).toHaveText('无查看权限')
+  const before = h.requests.length
+  available = true
+  await page.getByRole('button', { name: '重新加载' }).click()
+  await ready(page)
+  await expect(page.locator('.recent-gallery button').first()).toBeVisible()
+  expect(h.requests.slice(before).map(r => r.path)).toEqual(['/assets'])
+  await expect(page.getByRole('button', { name: '重新加载' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '刷新工作台' })).toBeEnabled()
+})
+
+test('空工作台只引导当前一步，商品、任务和批次空列表各保留一个创建按钮', async ({ page }) => {
+  const h = await setup(page, { mode: 'empty' })
+  const main = page.getByRole('main')
+  await page.goto('/dashboard')
+  await ready(page)
+  await expect(main.getByRole('link')).toHaveCount(1)
+  await main.getByRole('link', { name: '录入第一个商品' }).click()
+  await expect(page.getByRole('dialog', { name: '录入新商品' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await ready(page)
+  await expect(main.getByRole('button', { name: /录入|创建/ })).toHaveCount(1)
+  await page.getByLabel('搜索商品').fill('无匹配结果')
+  await main.getByRole('button', { name: '清除筛选' }).click()
+  await expect(page.getByLabel('搜索商品')).toHaveValue('')
+
+  h.handler = async (route, path) => {
+    if (path !== '/skus') return false
+    await route.fulfill({ json: { data: { items: [sku], total: 1 } } })
+    return true
+  }
+  await page.goto('/dashboard')
+  await ready(page)
+  await expect(main.getByRole('link')).toHaveCount(1)
+  await main.getByRole('link', { name: '新建任务' }).click()
+  await expect(page.getByRole('dialog', { name: '开始一次新创作' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await ready(page)
+  await expect(main.getByRole('button', { name: /新建|创建/ })).toHaveCount(1)
+  await main.getByRole('button', { name: '执行失败' }).click()
+  await main.getByRole('button', { name: '清除筛选' }).click()
+  await expect(main.getByRole('button', { name: '全部任务' })).toHaveAttribute('aria-pressed', 'true')
+  await page.goto('/batches')
+  await ready(page)
+  await expect(main.getByRole('button', { name: /新建|创建/ })).toHaveCount(1)
+  await main.getByRole('button', { name: '新建批次' }).click()
+  await expect(page.getByRole('dialog', { name: '创建批量任务' })).toBeVisible()
+  expect(h.writes).toHaveLength(0)
+})
+
+test('加载失败时保留唯一重试入口，恢复后可直接打开最近任务和关闭当前页导航', async ({ page }) => {
+  const h = await setup(page, { mode: 'error' })
+  await page.setViewportSize({ width: 360, height: 780 })
+  const main = page.getByRole('main')
+  for (const path of ['/skus', '/tasks', '/batches', '/assets', '/copies', '/knowledge', '/listings', '/settings', '/providers', '/dashboard']) {
+    await page.goto(path)
+    await ready(page)
+    await expect(main.getByRole('button', { name: /刷新|重新加载|检查服务状态/ })).toHaveCount(1)
+  }
+  h.mode = 'full'
+  await main.getByRole('button', { name: '重新加载' }).click()
+  await ready(page)
+  await page.getByRole('button', { name: '打开导航' }).click()
+  await page.locator('.sidebar').getByRole('link', { name: '工作台', exact: true }).click()
+  await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar-open/)
+  await main.locator('.recent-row').first().click()
+  await expect(page).toHaveURL(/\/workbench\/task-1$/)
   expect(h.writes).toHaveLength(0)
 })
 
@@ -89,6 +184,7 @@ test('任务状态按服务端筛选，窄屏保留状态，生成结果支持�
   await page.setViewportSize({ width: 375, height: 812 })
   await expect(page.getByLabel('任务状态', { exact: true })).toHaveValue('failed')
   await page.getByLabel('任务状态', { exact: true }).selectOption('')
+  await expect(page.locator('main a[href="/workbench/task-1"]')).toHaveCount(1)
   await page.getByRole('link', { name: '打开工作台' }).click()
   await ready(page)
   await page.getByRole('tab', { name: '文案' }).focus()

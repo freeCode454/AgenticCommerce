@@ -218,7 +218,7 @@ function openNode(key: string) {
           >
             重新连接
           </button>
-          <button class="icon-button" aria-label="刷新任务" :disabled="refreshing" @click="refresh">
+          <button v-if="!error" class="icon-button" aria-label="刷新任务" :disabled="refreshing" @click="refresh">
             <AppIcon name="refresh" :size="17" />
           </button>
           <button v-if="running" class="btn btn-secondary btn-sm" :disabled="canceling" @click="cancel">
@@ -248,9 +248,9 @@ function openNode(key: string) {
             '任务执行失败。请查看失败节点的执行记录，检查模型配置或重试。'
           }}
         </span>
-        <button v-if="canRecoverReview" class="text-button" @click="tab = 'review'">前往审核</button>
+        <button v-if="canRecoverReview && tab !== 'review'" class="text-button" @click="tab = 'review'">前往审核</button>
       </div>
-      <div v-if="detail.task.status === 'review_required'" class="notice notice-warning">
+      <div v-if="detail.task.status === 'review_required' && tab !== 'review'" class="notice notice-warning">
         <AppIcon name="info" />
         <span>文案待重新审核。可以在审核标签重审文案并复用本轮素材。</span>
         <button class="text-button" @click="tab = 'review'">前往审核</button>

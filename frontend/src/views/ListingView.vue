@@ -74,7 +74,7 @@ function viewRecord(record: Listing) {
         <option value="tiktok">TikTok</option>
       </select>
     </div>
-    <button class="btn btn-secondary" :disabled="list.loading" @click="list.reload()">
+    <button v-if="!list.error" class="btn btn-secondary" :disabled="list.loading" @click="list.reload()">
       <AppIcon name="refresh" :size="16" />
       刷新记录
     </button>

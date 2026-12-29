@@ -35,9 +35,10 @@ const links = computed(() =>
 const groups = computed(() =>
   ['工作空间', '内容资产', '品牌与管理'].map((title) => ({
     title,
-    items: links.value.filter((item) => item.group === title),
+    items: links.value.filter((item) => item.group === title && item.placement !== 'account'),
   })),
 )
+const accountLinks = computed(() => links.value.filter((item) => item.placement === 'account'))
 const results = computed(() =>
   links.value.filter((item) => item.title.toLowerCase().includes(query.value.trim().toLowerCase())),
 )
@@ -168,9 +169,7 @@ onUnmounted(() => {
       :inert="compact && !mobileOpen"
     >
       <div class="brand-row">
-        <RouterLink to="/dashboard" class="brand-link" aria-label="AgenticCommerce 工作台">
-          <BrandLogo :icon-only="collapsed && !compact" />
-        </RouterLink>
+        <BrandLogo :icon-only="collapsed && !compact" />
         <button v-if="compact" class="icon-button" aria-label="收起导航" @click="mobileOpen = false">
           <AppIcon name="close" />
         </button>
@@ -184,6 +183,7 @@ onUnmounted(() => {
             :to="item.path"
             class="nav-item"
             :title="collapsed && !compact ? item.title : undefined"
+            @click="mobileOpen = false"
             :class="{
               'nav-active':
                 route.path === item.path ||
@@ -241,9 +241,9 @@ onUnmounted(() => {
               <strong>{{ user.userInfo?.name || '已登录用户' }}</strong>
               <p>{{ user.userInfo?.email || '正在获取邮箱' }}</p>
               <p class="account-workspace">{{ user.userInfo?.tenant_name || '当前工作空间' }}</p>
-              <RouterLink to="/settings">
-                <AppIcon name="settings" :size="16" />
-                工作空间设置
+              <RouterLink v-for="item in accountLinks" :key="item.path" :to="item.path" @click="closeAccount(true)">
+                <AppIcon :name="item.icon" :size="16" />
+                {{ item.title }}
               </RouterLink>
               <button @click="logout">
                 <AppIcon name="logout" :size="16" />

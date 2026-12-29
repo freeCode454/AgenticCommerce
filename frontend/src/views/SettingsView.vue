@@ -35,7 +35,7 @@ const services = [
     title="工作空间设置"
     description="查看当前账号、工作空间和服务连接状态。"
   >
-    <button class="btn btn-secondary" :disabled="loading" @click="reload()">
+    <button v-if="!error" class="btn btn-secondary" :disabled="loading" @click="reload()">
       <AppIcon name="refresh" :size="16" />
       检查服务状态
     </button>

@@ -4,6 +4,7 @@ export interface NavItem {
   icon: string
   group: string
   admin?: boolean
+  placement?: 'account'
 }
 export const navigation: NavItem[] = [
   { path: '/dashboard', title: '工作台', icon: 'overview', group: '工作空间' },
@@ -34,5 +35,6 @@ export const navigation: NavItem[] = [
     title: '工作空间设置',
     icon: 'settings',
     group: '品牌与管理',
+    placement: 'account',
   },
 ]

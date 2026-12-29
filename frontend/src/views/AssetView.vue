@@ -59,7 +59,7 @@ function changeType() {
         <option v-for="view in views" :key="view.key" :value="view.key">{{ view.title }}</option>
       </select>
     </div>
-    <button class="btn btn-secondary" :disabled="list.loading" @click="list.reload()">
+    <button v-if="!list.error" class="btn btn-secondary" :disabled="list.loading" @click="list.reload()">
       <AppIcon name="refresh" :size="16" />
       刷新
     </button>

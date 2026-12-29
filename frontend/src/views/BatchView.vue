@@ -102,7 +102,7 @@ async function loadDetail(id: string) {
   </PageHeading>
   <div class="section-toolbar">
     <span class="subtle">按创建时间排列 · 每批最多 100 件商品</span>
-    <button class="btn btn-secondary btn-sm" :disabled="list.loading" @click="list.reload()">
+    <button v-if="!list.error" class="btn btn-secondary btn-sm" :disabled="list.loading" @click="list.reload()">
       <AppIcon name="refresh" :size="16" />
       刷新
     </button>
@@ -113,13 +113,10 @@ async function loadDetail(id: string) {
     :error-code="list.errorCode"
     :empty="!list.items.length"
     title="还没有批量任务"
-    description="为多件商品安排创作，也能保持井然有序。"
+    description="新建批次后，可以在这里跟踪每件商品的生成进度。"
     icon="grid"
     @retry="list.reload()"
   >
-    <template #action>
-      <button class="btn btn-primary" @click="open">创建第一个批次</button>
-    </template>
     <div class="three-grid">
       <article v-for="batch in list.items" :key="batch.id" class="card batch-card">
         <div class="row between">

@@ -231,7 +231,7 @@ function create(sku: Sku) {
       </select>
     </div>
     <div class="row">
-      <button class="icon-button" title="刷新商品" aria-label="刷新" :disabled="list.loading" @click="list.reload()">
+      <button v-if="!list.error" class="icon-button" title="刷新商品" aria-label="刷新" :disabled="list.loading" @click="list.reload()">
         <AppIcon name="refresh" :size="17" />
       </button>
       <div class="view-switch" role="group" aria-label="商品展示方式">
@@ -254,9 +254,8 @@ function create(sku: Sku) {
     icon="box"
     @retry="list.reload()"
   >
-    <template #action>
-      <button v-if="query || category" class="btn btn-secondary" @click="resetFilters">清除筛选</button>
-      <button v-else class="btn btn-primary" @click="open()">录入商品</button>
+    <template v-if="query || category" #action>
+      <button class="btn btn-secondary" @click="resetFilters">清除筛选</button>
     </template>
     <div class="products-grid" :class="{ 'products-list': compact }">
       <article v-for="sku in list.items" :key="sku.id" class="product-card">

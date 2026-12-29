@@ -633,6 +633,8 @@ test('工作台先单独重审文案，再由管理员批准交付', async ({ pa
   }
 
   await page.goto('/workbench/task-1?tab=review')
+  await expect(page.getByRole('tab', { name: '审核' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: '前往审核' })).toHaveCount(0)
   const reviewButton = page.getByRole('button', { name: '仅重审文案' })
   await expect(reviewButton).toBeVisible()
   await reviewButton.click()
@@ -834,7 +836,8 @@ for (const width of [1440, 360]) {
 
 for (const width of [1440, 360]) {
   test(`账号菜单支持键盘、退出及真实信息，${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 })
+    // Use a short viewport so the compact dashboard still exercises sticky navigation.
+    await page.setViewportSize({ width, height: 520 })
     const h = await setup(page)
     h.handler = async (route, path) => {
       if (path !== '/auth/me') return false

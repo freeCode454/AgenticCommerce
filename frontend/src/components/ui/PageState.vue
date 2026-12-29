@@ -9,6 +9,7 @@ withDefaults(
     description?: string
     icon?: string
     errorCode?: number
+    showRetry?: boolean
   }>(),
   {
     loading: false,
@@ -18,6 +19,7 @@ withDefaults(
     description: '完成第一次创作后，你的内容会出现在这里。',
     icon: 'layers',
     errorCode: 0,
+    showRetry: true,
   },
 )
 defineEmits<{ retry: [] }>()
@@ -38,7 +40,7 @@ defineEmits<{ retry: [] }>()
     </span>
     <h2>{{ errorCode === 403 ? '暂无访问权限' : '暂时无法加载' }}</h2>
     <p>{{ error }}</p>
-    <button v-if="errorCode !== 403" type="button" class="btn btn-secondary" @click="$emit('retry')">
+    <button v-if="showRetry && errorCode !== 403" type="button" class="btn btn-secondary" @click="$emit('retry')">
       <AppIcon name="refresh" :size="16" />
       重新加载
     </button>

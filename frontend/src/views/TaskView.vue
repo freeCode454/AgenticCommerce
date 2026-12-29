@@ -69,7 +69,7 @@ watch(status, () => {
         <option v-for="item in statuses" :key="item.id" :value="item.id">{{ item.name }}</option>
       </select>
     </div>
-    <button class="btn btn-secondary btn-sm" :disabled="list.loading" @click="list.reload()">
+    <button v-if="!list.error" class="btn btn-secondary btn-sm" :disabled="list.loading" @click="list.reload()">
       <AppIcon name="refresh" :size="16" />
       刷新
     </button>
@@ -84,9 +84,8 @@ watch(status, () => {
       :description="status ? '切换状态或清除筛选，查看其他任务。' : '选择商品，创建文案、图片和视频生成任务。'"
       @retry="list.reload()"
     >
-      <template #action>
-        <button v-if="status" class="btn btn-secondary" @click="status = ''">清除筛选</button>
-        <button v-else class="btn btn-primary" @click="showCreate = true">创建生成任务</button>
+      <template v-if="status" #action>
+        <button class="btn btn-secondary" @click="status = ''">清除筛选</button>
       </template>
       <div class="table-scroll">
         <table class="data-table">
@@ -102,7 +101,7 @@ watch(status, () => {
           <tbody>
             <tr v-for="task in list.items" :key="task.id">
               <td data-label="商品 / 任务" class="table-main">
-                <RouterLink :to="'/workbench/' + task.id" class="table-title">{{ task.sku_name || '未命名商品' }}</RouterLink>
+                <strong>{{ task.sku_name || '未命名商品' }}</strong>
                 <small>{{ task.sku_code || task.sku_id }}</small>
                 <details class="task-id">
                   <summary>任务 ID</summary>

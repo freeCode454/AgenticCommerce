@@ -133,6 +133,7 @@ async function search() {
           </select>
         </div>
         <button
+          v-if="!list.error"
           class="icon-button"
           aria-label="刷新文档"
           :disabled="list.loading"
