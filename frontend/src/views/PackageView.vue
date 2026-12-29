@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import client from '@/api/client'
 import { useCollection } from '@/composables/useCollection'
 import { useUiStore } from '@/stores/ui'
@@ -22,6 +23,13 @@ const ui = useUiStore(),
   manifest = ref<DeliveryManifest | null>(null),
   selected = ref('')
 let sequence = 0
+const route = useRoute(), router = useRouter()
+watch(() => route.query.task_id, (id) => {
+  if (typeof id === 'string' && id) {
+    void view(id)
+    void router.replace({ query: { ...route.query, task_id: undefined } })
+  }
+}, { immediate: true })
 async function view(id: string) {
   const seq = ++sequence
   selected.value = id

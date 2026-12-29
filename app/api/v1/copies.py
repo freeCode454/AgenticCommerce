@@ -9,6 +9,8 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_db, get_current_user_and_tenant
 from app.services.copy_service import CopyService
+from app.services.product_access import require_product_for
+from app.models import Copy
 from app.services.task_queue import TaskConflictError
 
 router = APIRouter(prefix="/copies", tags=["文案管理"])
@@ -59,6 +61,7 @@ async def update_copy(
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """人工修改并调整文案"""
+    await require_product_for(db, user_tenant, Copy, copy_id)
     svc = CopyService(db)
     try:
         result_id = await svc.update_copy(user_tenant["tenant_id"], copy_id, req.model_dump())

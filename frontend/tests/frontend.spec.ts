@@ -600,8 +600,8 @@ test('工作台确认后取消当前执行并保留远端任务记录', async ({
   expect(h.writes.map((entry) => entry.path)).toEqual(['/tasks/task-1/cancel'])
 })
 
-test('工作台先单独重审文案，再由管理员批准交付', async ({ page }) => {
-  const h = await setup(page)
+for (const role of ['admin', 'operator']) test(`工作台重审文案后由负责人批准交付 · ${role}`, async ({ page }) => {
+  const h = await setup(page, { role })
   let taskStatus = 'review_required'
   let current = {
     ...report, status: 'outdated', passed: 0,
@@ -650,6 +650,7 @@ test('工作台先单独重审文案，再由管理员批准交付', async ({ pa
   await approval.getByRole('checkbox').check()
   await save.click()
   await expect(page.getByText('人工已批准', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '查看交付清单' })).toHaveAttribute('href', '/packages?task_id=task-1')
   expect(h.writes.map((entry) => entry.path)).toEqual([
     '/compliance/tasks/task-1/copy-review', '/compliance/tasks/task-1/human-review',
   ])

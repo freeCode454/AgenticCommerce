@@ -132,7 +132,7 @@ async def seed_data():
                 sku_obj = Sku(
                     id=s["id"],
                     tenant_id="tenant_default",
-                    code=s["code"],
+                    code=s["code"], created_by="usr_admin", assignee_ids=["usr_admin"],
                     name=s["name"],
                     category=s["category"],
                     specs=s["specs"],

@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 from app.core.deps import get_db, get_current_user_and_tenant
 from app.models.asset import Asset
 from app.services.asset_service import AssetService
+from app.services.product_access import require_products, require_product_for
 from app.services.media_archive import MEDIA_EXTENSIONS, archive_metadata_valid, iter_object
 
 router = APIRouter(prefix="/assets", tags=["素材资产管理"])
@@ -52,6 +53,7 @@ async def create_asset(
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """手动上传/登记素材"""
+    await require_products(db, user_tenant, [req.sku_id])
     svc = AssetService(db)
     try:
         asset_id = await svc.create_asset(
@@ -79,7 +81,11 @@ async def download_asset(
     if not archive_metadata_valid(size, content_type, asset.type):
         raise HTTPException(status_code=503, detail="归档素材暂不可用")
 
-    chunks = iter_object(asset.archive_key, size)
+    # A browser can abandon an image or video mid-stream. End the read transaction
+    # before entering object storage or waiting for the client to consume bytes.
+    archive_key = asset.archive_key
+    await db.commit()
+    chunks = iter_object(archive_key, size)
     try:
         first = await run_in_threadpool(next, chunks, b"")
     except Exception:
@@ -107,6 +113,7 @@ async def delete_asset(
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """删除素材"""
+    await require_product_for(db, user_tenant, Asset, asset_id)
     svc = AssetService(db)
     result_id = await svc.delete_asset(user_tenant["tenant_id"], asset_id)
     return {"code": 200, "data": {"id": result_id}, "message": "删除成功"}

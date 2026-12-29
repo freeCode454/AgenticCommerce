@@ -3,6 +3,7 @@ API v1 Routers
 """
 from fastapi import APIRouter
 from .auth import router as auth_router
+from .workspace import router as workspace_router
 from .providers import router as providers_router
 from .knowledge import router as knowledge_router
 from .skus import router as skus_router
@@ -19,6 +20,7 @@ from .ws import router as ws_router
 api_v1_router = APIRouter(prefix="/api/v1")
 
 api_v1_router.include_router(auth_router)
+api_v1_router.include_router(workspace_router)
 api_v1_router.include_router(providers_router)
 api_v1_router.include_router(knowledge_router)
 api_v1_router.include_router(skus_router)

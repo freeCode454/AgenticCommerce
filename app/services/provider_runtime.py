@@ -72,10 +72,16 @@ def applied(provider: Provider) -> bool:
     return isinstance(provider.config, dict) and "credential_source" in provider.config
 
 
+def check_source(tenant_id: str, config: dict) -> None:
+    if config["credential_source"] == "environment" and tenant_id != settings.ENV_PROVIDER_TENANT_ID:
+        raise ProviderConfigurationError("本企业仅可使用本工作空间的 API Key。")
+
+
 def resolve_binding(provider: Provider) -> ProviderBinding:
     if not applied(provider):
         raise ProviderConfigurationError("请先保存这条旧配置，再测试或应用。")
     config = model_config(provider.type, provider.config)
+    check_source(provider.tenant_id, config)
     # None is deliberately distinct from an empty stored credential in the clients.
     if config["credential_source"] == "stored":
         key = decrypt_api_key(
@@ -131,6 +137,20 @@ async def load_snapshot(
     return ProviderSnapshot(tenant_id, tuple(bindings.items()))
 
 
+async def check_generation_models(db: AsyncSession, tenant_id: str) -> None:
+    """Reject incomplete company configurations before any generation charges."""
+    if tenant_id == settings.ENV_PROVIDER_TENANT_ID:
+        return
+    snapshot = await load_snapshot(db, tenant_id)
+    labels = {"llm": "语言", "image": "图片", "video": "视频"}
+    missing = [label for kind, label in labels.items()
+               if not (binding := snapshot.get(kind)) or not binding.api_key]
+    if missing:
+        raise ProviderConfigurationError(
+            f"请企业管理员先配置{'、'.join(missing)}模型和默认密钥。尚未提交生成任务。"
+        )
+
+
 @asynccontextmanager
 async def provider_scope(
     tenant_id: str,
@@ -143,6 +163,11 @@ async def provider_scope(
             snapshot = await load_snapshot(session, tenant_id, provider_id, kinds)
     else:
         snapshot = await load_snapshot(db, tenant_id, provider_id, kinds)
+    if tenant_id != settings.ENV_PROVIDER_TENANT_ID and kinds:
+        for kind in kinds:
+            binding = snapshot.get(kind)
+            if not binding or not binding.api_key:
+                raise ProviderConfigurationError("请企业管理员先配置本工作空间的默认模型和 API Key。")
     token = active_providers.set(snapshot)
     try:
         yield snapshot

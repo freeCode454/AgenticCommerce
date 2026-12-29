@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     DASHSCOPE_VIDEO_API_BASE: str = "https://dashscope.aliyuncs.com/api/v1"
     BOOTSTRAP_ADMIN_EMAIL: str = "admin@agentic.com"
     BOOTSTRAP_ADMIN_PASSWORD: str = Field("", repr=False)
+    # This installation's own workspace may opt in to server credentials.
+    ENV_PROVIDER_TENANT_ID: str = "tenant_default"
+    ALLOW_WORKSPACE_REGISTRATION: bool | None = None
 
     # 模型 Key
     DASHSCOPE_API_KEY: str = Field("", repr=False)
@@ -81,6 +84,12 @@ class Settings(BaseSettings):
         extra="ignore",
         hide_input_in_errors=True,
     )
+
+    @property
+    def workspace_registration_enabled(self) -> bool:
+        if self.ALLOW_WORKSPACE_REGISTRATION is None:
+            return not self.is_production
+        return self.ALLOW_WORKSPACE_REGISTRATION
 
     @property
     def is_production(self) -> bool:

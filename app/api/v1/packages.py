@@ -110,7 +110,7 @@ def download_block_reason(task: Task, assets: list[Asset], decision: str) -> str
     if decision == "rejected":
         return "人工审核已驳回，请在工作台查看原因。"
     if decision != "approved":
-        return "待管理员人工审核通过后开放下载。"
+        return "待商品负责人或企业管理员人工审核通过后开放下载。"
     if not complete_media(task, assets):
         return "无法确认本次审核对应的完整媒体，暂不能打包。"
     if any(asset.archive_status == "failed" for asset in assets):

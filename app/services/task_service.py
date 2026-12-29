@@ -28,6 +28,7 @@ from app.services.task_queue import (
     refresh_batch,
 )
 from app.services.workflow_checkpoint import mark_unknown_submission
+from app.services.workspace_results import outcomes
 
 logger = logging.getLogger("task_service")
 ACTIVE_TASK_STATES = {"pending", "running", "retrying"}
@@ -38,25 +39,40 @@ class TaskService(BaseService):
     async def list_tasks(
         self, tenant_id: str, page: int = 1, page_size: int = 10,
         status: Optional[str] = None, sku_id: Optional[str] = None,
+        assignee_id: str | None = None,
+        days: int | None = None, outcome: str | None = None,
     ) -> tuple:
         """分页查询任务列表（含 SKU 关联信息）"""
         query = select(Task).where(Task.tenant_id == tenant_id, Task.is_deleted == 0)
         if status:
             query = query.where(Task.status == status)
+        if days or outcome:
+            period = outcomes(tenant_id, days or 30).subquery()
+            matching = select(period.c.id)
+            if outcome:
+                matching = matching.where(period.c[outcome])
+            query = query.where(Task.id.in_(matching))
         if sku_id:
             query = query.where(Task.sku_id == sku_id)
+        if assignee_id:
+            query = query.where(Task.sku_id.in_(select(Sku.id).where(
+                Sku.tenant_id == tenant_id, Sku.is_deleted == 0, Sku.assignee_ids.contains([assignee_id]),
+            )))
         query = query.order_by(Task.create_time.desc())
 
         items, total = await self.paginate(query, page, page_size)
 
+        products = {s.id: s for s in await self.session.scalars(select(Sku).where(
+            Sku.tenant_id == tenant_id, Sku.is_deleted == 0, Sku.id.in_({t.sku_id for t in items}),
+        ))} if items else {}
         result = []
         for t in items:
-            sku_res = await self.session.execute(select(Sku.name, Sku.code).where(Sku.id == t.sku_id, Sku.tenant_id == tenant_id, Sku.is_deleted == 0))
-            sku_info = sku_res.first()
+            sku_info = products.get(t.sku_id)
             result.append({
                 "id": t.id, "sku_id": t.sku_id,
-                "sku_code": sku_info[1] if sku_info else "",
-                "sku_name": sku_info[0] if sku_info else "",
+                "sku_code": sku_info.code if sku_info else "",
+                "sku_name": sku_info.name if sku_info else "",
+                "assignee_ids": sku_info.assignee_ids if sku_info else [],
                 "batch_id": t.batch_id, "status": t.status,
                 "current_node": t.current_node, "retry_count": t.retry_count,
                 "config": t.config,
@@ -127,6 +143,7 @@ class TaskService(BaseService):
             "task": {
                 "id": task.id, "sku_id": task.sku_id,
                 "sku_name": sku_obj.name if sku_obj else "",
+                "assignee_ids": sku_obj.assignee_ids if sku_obj else [],
                 "sku_code": sku_obj.code if sku_obj else "",
                 "status": task.status, "current_node": task.current_node,
                 "execution_id": task.execution_id, "error_message": task.error_message,

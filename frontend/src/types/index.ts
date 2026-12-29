@@ -16,8 +16,42 @@ export interface UserInfo {
   role: string
   tenant_id: string
   tenant_name?: string
+  environment_credentials?: boolean
+}
+export interface Member {
+  id: string
+  name: string
+  role: string
+  email?: string
+  status: 'active' | 'disabled' | 'invited'
+  expires_at?: string
+  products: number
+}
+export interface WorkspaceResults {
+  days: number
+  tasks: number
+  approved: number
+  approved_products: number
+  waiting: number
+  failed: number
+  cost: number
+  unreported: number
+  products: {
+    sku_id: string
+    name?: string
+    code?: string
+    tasks: number
+    approved: number
+    waiting: number
+    failed: number
+    cost: number
+    unreported: number
+  }[]
 }
 export interface Sku {
+  assignee_ids?: string[]
+  assignees?: Pick<Member, 'id' | 'name'>[]
+  latest_task?: { id: string; status: string; total: number }
   id: string
   code: string
   name: string
@@ -34,6 +68,7 @@ export interface GenerationConfig {
   max_retries: number
 }
 export interface Task {
+  assignee_ids?: string[]
   next_poll_at?: string
   execution_id?: string
   error_message?: string
@@ -65,6 +100,7 @@ export interface Asset {
   create_time?: string
 }
 export interface CopyContent {
+  assignee_ids?: string[]
   id?: string
   task_id?: string
   sku_id?: string

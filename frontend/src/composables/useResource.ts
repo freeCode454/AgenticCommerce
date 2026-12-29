@@ -4,7 +4,7 @@ import client from '@/api/client'
 import { errorMessage, statusCode } from '@/utils/format'
 import type { ApiResponse } from '@/types'
 
-export function useResource<T>(endpoint: string, auto = true) {
+export function useResource<T>(endpoint: string | (() => string), auto = true) {
   const data = shallowRef<T | null>(null),
     loading = ref(auto),
     error = ref(''),
@@ -20,7 +20,7 @@ export function useResource<T>(endpoint: string, auto = true) {
     error.value = ''
     errorCode.value = 0
     try {
-      const result = await client.get<ApiResponse<T>>(endpoint, {
+      const result = await client.get<ApiResponse<T>>(typeof endpoint === 'function' ? endpoint() : endpoint, {
         signal: controller.signal,
       })
       if (!disposed && seq === sequence) data.value = result.data.data

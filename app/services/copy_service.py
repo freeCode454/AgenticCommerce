@@ -32,14 +32,17 @@ class CopyService(BaseService):
 
         items, total = await self.paginate(query, page, page_size)
 
+        products = {s.id: s for s in await self.session.scalars(select(Sku).where(
+            Sku.tenant_id == tenant_id, Sku.is_deleted == 0, Sku.id.in_({c.sku_id for c in items}),
+        ))} if items else {}
         result = []
         for c in items:
-            sku_res = await self.session.execute(select(Sku.name, Sku.code).where(Sku.id == c.sku_id, Sku.tenant_id == tenant_id, Sku.is_deleted == 0))
-            sku_info = sku_res.first()
+            sku_info = products.get(c.sku_id)
             result.append({
                 "id": c.id, "task_id": c.task_id, "sku_id": c.sku_id,
-                "sku_name": sku_info[0] if sku_info else "",
-                "sku_code": sku_info[1] if sku_info else "",
+                "sku_name": sku_info.name if sku_info else "",
+                "sku_code": sku_info.code if sku_info else "",
+                "assignee_ids": sku_info.assignee_ids if sku_info else [],
                 "language": c.language, "title": c.title, "bullets": c.bullets,
                 "description": c.description, "keywords": c.keywords,
                 "status": c.status,
@@ -54,7 +57,11 @@ class CopyService(BaseService):
         c = res.scalar_one_or_none()
         if not c:
             raise ValueError("文案不存在")
+        assignees = await self.session.scalar(select(Sku.assignee_ids).where(
+            Sku.id == c.sku_id, Sku.tenant_id == tenant_id, Sku.is_deleted == 0,
+        ))
         return {
+            "assignee_ids": assignees or [],
             "id": c.id, "task_id": c.task_id, "sku_id": c.sku_id,
             "language": c.language, "title": c.title, "bullets": c.bullets,
             "description": c.description, "keywords": c.keywords,

@@ -59,6 +59,7 @@ async def queue_db(monkeypatch):
     monkeypatch.setattr(remote_video, "AsyncSessionLocal", sessions)
     monkeypatch.setattr(workflow_checkpoint, "AsyncSessionLocal", sessions)
     a, b, sku_a, sku_b = (uuid4().hex for _ in range(4))
+    monkeypatch.setattr(settings, "ENV_PROVIDER_TENANT_ID", a)
     async with sessions() as session:
         session.add_all(
             [
@@ -518,6 +519,7 @@ async def test_task_and_batch_api_persist_without_running_background_models(queu
     app.dependency_overrides[get_db] = database
     app.dependency_overrides[get_current_user_and_tenant] = lambda: {
         "tenant_id": ctx.a,
+        "role": "admin",
         "user_id": None,
     }
     try:

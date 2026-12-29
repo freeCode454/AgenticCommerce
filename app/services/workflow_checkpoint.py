@@ -37,6 +37,8 @@ async def save_provider_snapshot(snapshot: ProviderSnapshot) -> None:
     context = active_execution.get()
     if context is None:
         return
+    if context.tenant_id != snapshot.tenant_id:
+        raise ProviderConfigurationError("任务与模型配置不属于同一工作空间。")
     defaults = {
         "llm": ("qwen-plus", settings.DASHSCOPE_API_KEY),
         "image": (
@@ -47,7 +49,11 @@ async def save_provider_snapshot(snapshot: ProviderSnapshot) -> None:
     }
     stored = {}
     for kind, (model, key) in defaults.items():
-        binding = snapshot.get(kind) or ProviderBinding("", model, key)
+        binding = snapshot.get(kind)
+        if (not binding or not binding.api_key) and context.tenant_id != settings.ENV_PROVIDER_TENANT_ID:
+            raise ProviderConfigurationError("本企业尚未配置完整的模型服务。")
+        if binding is None:
+            binding = ProviderBinding("", model, key)
         stored[kind] = {
             "provider_id": binding.provider_id,
             "model": binding.model,

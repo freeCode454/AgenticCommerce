@@ -7,6 +7,7 @@ import jwt
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import decode_token
+from app.conf.config import settings
 from app.clients.postgres import AsyncSessionLocal
 from sqlalchemy import select
 from app.models.user import User
@@ -46,12 +47,14 @@ async def authenticate_token(token: str, db: AsyncSession) -> Dict[str, Any]:
             Tenant.status == "active",
         )
     )).scalar_one_or_none()
-    if user is None or tenant is None:
+    if user is None or tenant is None or payload.get("session_version", 0) != user.session_version:
         raise unauthorized()
     return {
         "user_id": user.id, "tenant_id": user.tenant_id, "name": user.name,
         "email": user.email, "role": user.role, "exp": payload["exp"], "type": "access",
         "tenant_name": tenant.name,
+        "session_version": user.session_version,
+        "environment_credentials": tenant.id == settings.ENV_PROVIDER_TENANT_ID,
     }
 
 

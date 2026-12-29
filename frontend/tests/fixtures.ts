@@ -19,6 +19,9 @@ export const paths = [
 export const longName = '可重复使用的便携产品与超长商品名称验收'.repeat(8)
 export const sku = {
   id: 'sku-1',
+  assignee_ids: ['qa-user'],
+  assignees: [{ id: 'qa-user', name: '验收用户' }],
+  latest_task: { id: 'task-1', status: 'completed', total: 2 },
   code: 'QA-001',
   name: longName,
   category: '户外运动',
@@ -28,6 +31,7 @@ export const sku = {
   create_time: '2026-11-01T10:30:00',
 }
 export const task = {
+  assignee_ids: ['qa-user'],
   id: 'task-1',
   sku_id: sku.id,
   sku_code: sku.code,
@@ -36,6 +40,7 @@ export const task = {
   create_time: sku.create_time,
 }
 export const copy = {
+  assignee_ids: ['qa-user'],
   id: 'copy-1',
   task_id: task.id,
   sku_name: longName,
@@ -155,6 +160,7 @@ export async function setup(
         name: '验收用户',
         email: 'qa@example.test',
         role: h.role,
+        environment_credentials: true,
         tenant_id: 'qa-tenant',
         tenant_name: '自动化验收工作空间',
       })
@@ -170,6 +176,19 @@ export async function setup(
         json: { detail: '验收服务暂不可用' },
       })
     const empty = h.mode === 'empty'
+    if (path === '/workspace/registration') return send({ enabled: true })
+    if (path === '/workspace/members') return send({ items: empty ? [] : [
+      { id: 'qa-user', role: h.role, name: '验收用户', email: 'qa@example.test', status: 'active', products: 2 },
+      { id: 'qa-member', role: 'operator', name: '王小明', email: 'test@example.test', status: 'active', products: 1 },
+      { id: 'guest', role: 'operator', name: '待邀请成员', email: 'member@example.test', status: 'invited', products: 0 },
+    ] })
+    if (path === '/audit/results') return send({
+      tasks: empty ? 0 : 4, approved_products: empty ? 0 : 1, approved: empty ? 0 : 1,
+      waiting: empty ? 0 : 1, failed: empty ? 0 : 2, days: Number(url.searchParams.get('days')), cost: empty ? 0 : 0.024,
+      unreported: empty ? 0 : 1, products: empty ? [] : [
+        { sku_id: 'sku-1', name: longName, code: 'QA-001', tasks: 4, approved: 1, waiting: 1, failed: 2, cost: 0.024 },
+      ],
+    })
     if (path === '/audit/costs')
       return send({
         total_runs: empty ? 0 : 7,

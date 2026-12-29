@@ -4,7 +4,7 @@
 """
 
 import logging
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -14,6 +14,9 @@ from app.api.task_config import TaskConfig
 from app.core.deps import get_current_user_and_tenant, get_db
 from app.services.task_queue import TaskConflictError
 from app.services.task_service import TaskService
+from app.models import Task
+from app.services.product_access import require_product_for, require_products
+from app.services.provider_runtime import check_generation_models
 
 logger = logging.getLogger("tasks_api")
 router = APIRouter(prefix="/tasks", tags=["生成任务调度"])
@@ -34,12 +37,17 @@ async def list_tasks(
     page_size: int = Query(10, ge=1, le=100),
     status: Optional[str] = None,
     sku_id: Optional[str] = None,
+    mine: bool = False,
+    days: int | None = Query(None, ge=1, le=90),
+    outcome: Literal["waiting", "approved"] | None = None,
     db: AsyncSession = Depends(get_db),
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """分页查询生成任务列表"""
     svc = TaskService(db)
-    items, total = await svc.list_tasks(user_tenant["tenant_id"], page, page_size, status, sku_id)
+    items, total = await svc.list_tasks(user_tenant["tenant_id"], page, page_size, status, sku_id,
+                                        assignee_id=user_tenant["user_id"] if mine else None,
+                                        days=days, outcome=outcome)
     return {"code": 200, "data": {"items": items, "total": total, "page": page, "page_size": page_size}, "message": "获取成功"}
 
 
@@ -51,6 +59,8 @@ async def create_task(
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """新建生成任务并自动调度 7-Agent 工作流"""
+    await require_products(db, user_tenant, [req.sku_id])
+    await check_generation_models(db, user_tenant["tenant_id"])
     svc = TaskService(db)
     try:
         result = await svc.create_task(
@@ -102,6 +112,8 @@ async def trigger_task_run(
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """手动重新触发任务执行"""
+    await require_product_for(db, user_tenant, Task, task_id)
+    await check_generation_models(db, user_tenant["tenant_id"])
     svc = TaskService(db)
     try:
         result = await svc.retrigger_task(user_tenant["tenant_id"], task_id, request_key=request_key)
@@ -122,6 +134,7 @@ async def cancel_task(
 ) -> dict:
     from app.services.task_worker import TaskWorker
 
+    await require_product_for(db, user_tenant, Task, task_id)
     try:
         result = await TaskService(db).cancel_task(
             user_tenant["tenant_id"], task_id, req.execution_id, user_tenant["user_id"],

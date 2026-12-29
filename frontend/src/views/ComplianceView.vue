@@ -76,7 +76,7 @@ async function check() {
   </PageHeading>
   <div class="notice mb-5">
     <AppIcon name="info" :size="17" />
-    <span>机器审核通过后，由管理员在关联工作台核对文案和素材并提交人工结论。</span>
+    <span>机器审核通过后，商品负责人或企业管理员可以在工作台核对文案和素材，批准或驳回交付。</span>
   </div>
   <PageState
     :loading="list.loading"

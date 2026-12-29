@@ -5,7 +5,10 @@
 
 import logging
 from typing import Optional, Dict, Any, List
-from sqlalchemy import select, update
+from sqlalchemy import select, update, func
+from sqlalchemy.exc import IntegrityError
+from fastapi import HTTPException
+from app.models import Task, User
 from app.services.base import BaseService
 from app.models.sku import Sku
 
@@ -17,6 +20,7 @@ class SkuService(BaseService):
     async def list_skus(
         self, tenant_id: str, page: int = 1, page_size: int = 10,
         q: Optional[str] = None, category: Optional[str] = None,
+        assignee_id: str | None = None,
     ) -> tuple:
         """分页查询 SKU 列表, 返回 (items_dicts, total)"""
         query = select(Sku).where(Sku.tenant_id == tenant_id, Sku.is_deleted == 0)
@@ -24,10 +28,34 @@ class SkuService(BaseService):
             query = query.where((Sku.code.ilike(f"%{q}%")) | (Sku.name.ilike(f"%{q}%")))
         if category:
             query = query.where(Sku.category == category)
+        if assignee_id:
+            query = query.where(Sku.assignee_ids.contains([assignee_id]))
         query = query.order_by(Sku.create_time.desc())
 
         items, total = await self.paginate(query, page, page_size)
-        return [self._to_dict(s) for s in items], total
+        return await self._with_team(tenant_id, items), total
+
+    async def _with_team(self, tenant_id: str, items: list[Sku]) -> list[dict]:
+        if not items:
+            return []
+        member_ids = {uid for sku in items for uid in sku.assignee_ids}
+        names = dict((await self.session.execute(select(User.id, User.name).where(
+            User.tenant_id == tenant_id, User.id.in_(member_ids), User.is_deleted == 0, User.status == "active",
+        ))).all())
+        ranked = select(
+            Task.sku_id, Task.id, Task.status, func.count().over(partition_by=Task.sku_id).label("total"),
+            func.row_number().over(partition_by=Task.sku_id,
+                                   order_by=(Task.create_time.desc(), Task.id.desc())).label("rank"),
+        ).where(
+            Task.tenant_id == tenant_id, Task.is_deleted == 0, Task.sku_id.in_([s.id for s in items]),
+        ).subquery()
+        history = (await self.session.execute(select(ranked).where(ranked.c.rank == 1))).all()
+        latest = {row.sku_id: {"id": row.id, "status": row.status, "total": row.total} for row in history}
+        return [{
+            **self._to_dict(s), "assignee_ids": s.assignee_ids,
+            "assignees": [{"id": uid, "name": names[uid]} for uid in s.assignee_ids if uid in names],
+            "latest_task": latest.get(s.id),
+        } for s in items]
 
     async def create_sku(
         self, tenant_id: str, user_id: str,
@@ -41,26 +69,24 @@ class SkuService(BaseService):
         if check.scalar_one_or_none():
             raise ValueError(f"商品编码 {code} 已存在")
 
-        # 智能兜底：若用户未手动配置/未点击提取，但填写了商品描述，入库前自动触发大模型提取
-        final_specs = specs or {}
-        if not final_specs and description and description.strip():
-            try:
-                from app.services.provider_runtime import provider_scope
-                async with provider_scope(tenant_id, self.session, kinds=("llm",)):
-                    extracted = await self.extract_specs(description)
-                if extracted.get("specs"):
-                    final_specs = extracted.get("specs")
-                    logger.info(f"保存 SKU {code} 时自动触发大模型抽取补全 specs: {final_specs}")
-            except Exception as e:
-                logger.warning(f"自动提取 specs 兜底失败: {str(e)}")
+        # Serialise with offboarding. A concurrent disable must not strand a newly created product.
+        active = await self.session.scalar(select(User.id).where(
+            User.tenant_id == tenant_id, User.id == user_id, User.status == "active", User.is_deleted == 0,
+        ).with_for_update(read=True))
+        if not active:
+            raise HTTPException(403, "当前账号不可用")
 
         sku = Sku(
             tenant_id=tenant_id, code=code, name=name, category=category,
-            specs=final_specs, description=description or "", images=images or [],
-            created_by=user_id,
+            specs=specs or {}, description=description or "", images=images or [],
+            created_by=user_id, assignee_ids=[user_id],
         )
         self.session.add(sku)
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()
+            raise HTTPException(409, "当前工作空间已存在相同商品编码") from None
         await self.session.refresh(sku)
         logger.info(f"新建 SKU: {code} / {name}")
         return {"id": sku.id, "code": sku.code, "name": sku.name}
@@ -68,7 +94,7 @@ class SkuService(BaseService):
     async def get_sku(self, tenant_id: str, sku_id: str) -> dict:
         """查询单个 SKU 详情"""
         sku = await self._get_or_404(tenant_id, sku_id)
-        return self._to_dict(sku)
+        return (await self._with_team(tenant_id, [sku]))[0]
 
     async def update_sku(self, tenant_id: str, sku_id: str, update_data: dict) -> str:
         """更新 SKU 非空字段"""

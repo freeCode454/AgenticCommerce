@@ -17,6 +17,7 @@ from app.models.tenant import Tenant
 from app.services.base import BaseService
 from app.services.provider_runtime import (
     applied,
+    check_source,
     default_config,
     model_config,
     resolve_binding,
@@ -134,6 +135,7 @@ class ProviderService(BaseService):
         config: dict[str, Any], api_key: str, is_default: int,
     ) -> str:
         config = model_config(kind, config)
+        check_source(tenant_id, config)
         api_key = api_key.strip()
         if config["credential_source"] == "stored" and not api_key:
             raise ProviderConfigurationError("请填写当前工作空间的 API Key。")
@@ -179,6 +181,7 @@ class ProviderService(BaseService):
         if "api_key" in changes and "config" not in changes and changes["api_key"]:
             config["credential_source"] = "stored"
         config = model_config(provider.type, config)
+        check_source(tenant_id, config)
         ciphertext = provider.api_key_enc
         if "api_key" in changes:
             ciphertext = encrypt_api_key(

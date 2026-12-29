@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import client from '@/api/client'
 import { useCollection } from '@/composables/useCollection'
 import { useUiStore } from '@/stores/ui'
+import { useUserStore } from '@/stores/user'
 import { dateText, errorMessage, fullCopy } from '@/utils/format'
 import type { ApiResponse, CopyContent } from '@/types'
 import PageHeading from '@/components/ui/PageHeading.vue'
@@ -12,6 +13,7 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
+const user = useUserStore()
 const route = useRoute(),
   ui = useUiStore(),
   list = useCollection<CopyContent>('/copies', 8, {
@@ -51,6 +53,7 @@ async function view(copy: CopyContent, edit = false) {
     const { data } = await client.get<ApiResponse<CopyContent>>(`/copies/${copy.id}`)
     if (seq !== request || !open.value) return
     selected.value = data.data
+    if (!user.canManage(data.data)) editing.value = false
     fill()
   } catch (e) {
     if (seq === request) loadError.value = errorMessage(e)
@@ -148,7 +151,7 @@ watch(open, (value) => {
               复制
             </button>
             <button class="btn btn-secondary btn-sm" @click="view(copy)">查看全文</button>
-            <button class="btn btn-primary btn-sm" @click="view(copy, true)">
+            <button v-if="user.canManage(copy)" class="btn btn-primary btn-sm" @click="view(copy, true)">
               <AppIcon name="edit" :size="14" />
               编辑
             </button>
@@ -235,8 +238,8 @@ watch(open, (value) => {
         <button v-if="!editing" class="btn btn-secondary" @click="ui.copy(fullCopy(selected))">
           复制全文
         </button>
-        <button v-if="!editing" class="btn btn-primary" @click="editSelected">编辑文案</button>
-        <button v-else type="submit" form="copy-edit" class="btn btn-primary" :disabled="busy">
+        <button v-if="!editing && user.canManage(selected)" class="btn btn-primary" @click="editSelected">编辑文案</button>
+        <button v-if="editing && user.canManage(selected)" type="submit" form="copy-edit" class="btn btn-primary" :disabled="busy">
           {{ busy ? '保存中…' : '保存并标记待审核' }}
         </button>
       </template>

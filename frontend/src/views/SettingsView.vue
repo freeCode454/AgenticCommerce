@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useResource } from '@/composables/useResource'
 import { useUserStore } from '@/stores/user'
-import type { SystemStatus } from '@/types'
+import type { Member, SystemStatus } from '@/types'
+import WorkspaceMembers from '@/components/ui/WorkspaceMembers.vue'
 import PageHeading from '@/components/ui/PageHeading.vue'
 import PageState from '@/components/ui/PageState.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -9,6 +10,11 @@ import BrandLogo from '@/components/ui/BrandLogo.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 const user = useUserStore(),
   { data, loading, error, errorCode, reload } = useResource<SystemStatus>('/system/status')
+const members = useResource<{ items: Member[] }>('/workspace/members')
+function refresh() {
+  if (members.error.value) void members.reload()
+  void reload()
+}
 const services = [
   {
     key: 'postgres',
@@ -33,13 +39,16 @@ const services = [
 <template>
   <PageHeading
     title="工作空间设置"
-    description="查看当前账号、工作空间和服务连接状态。"
+    description="管理企业成员，查看当前账号和服务状态。"
   >
-    <button v-if="!error" class="btn btn-secondary" :disabled="loading" @click="reload()">
+    <button v-if="!error && !members.error.value" class="btn btn-secondary" :disabled="loading" @click="reload()">
       <AppIcon name="refresh" :size="16" />
       检查服务状态
     </button>
   </PageHeading>
+  <WorkspaceMembers v-if="members.data.value && !members.error.value" :members="members.data.value.items" :admin="user.userInfo?.role === 'admin'" @changed="members.reload()" />
+  <PageState v-if="!members.data.value || members.error.value" :loading="members.loading.value"
+    :error="members.error.value" :error-code="members.errorCode.value" :show-retry="!error" @retry="members.reload()" />
   <div class="two-grid mb-5">
     <section class="card">
       <h2 class="content-title mb-4">当前工作空间</h2>
@@ -73,7 +82,7 @@ const services = [
         <div>
           <dt>角色</dt>
           <dd>
-            {{ user.userInfo?.role === 'admin' ? '管理员' : user.userInfo?.role || '暂不可用' }}
+            {{ user.userInfo?.role === 'admin' ? '企业管理员' : user.userInfo ? '成员' : '暂不可用' }}
           </dd>
         </div>
       </dl>
@@ -85,7 +94,7 @@ const services = [
       <p>显示服务端最近一次实际检查结果。</p>
     </div>
   </div>
-  <PageState :loading="loading" :error="error" :error-code="errorCode" @retry="reload()">
+  <PageState :loading="loading" :error="error" :error-code="errorCode" @retry="refresh">
     <div class="service-grid mb-5">
       <article v-for="service in services" :key="service.key" class="service-card">
         <AppIcon :name="service.icon" :size="24" />

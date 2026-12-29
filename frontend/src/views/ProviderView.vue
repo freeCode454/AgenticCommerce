@@ -64,7 +64,7 @@ function setNewModelDefaults() {
   const siliconflow = form.service === 'siliconflow'
   form.model = siliconflow ? 'Qwen/Qwen3.5-4B' : defaults[form.type]
   form.embedding_model = siliconflow ? 'BAAI/bge-m3' : 'text-embedding-v4'
-  form.source = siliconflow ? 'stored' : 'environment'
+  form.source = siliconflow || !user.userInfo?.environment_credentials ? 'stored' : 'environment'
   form.key = ''
 }
 function startAdd() {
@@ -85,7 +85,7 @@ function start(provider: Provider) {
     model: String(config.model || defaults[provider.type] || ''),
     embedding_model: String(config.embedding_model || 'text-embedding-v4'),
     source:
-      provider.configuration_status === 'pending' && provider.has_key
+      !user.userInfo?.environment_credentials || (provider.configuration_status === 'pending' && provider.has_key)
         ? 'stored'
         : String(config.credential_source || 'environment'),
     replaceKey: false,
@@ -219,7 +219,7 @@ async function test(provider: Provider) {
     :error-code="user.userInfo?.role !== 'admin' ? 403 : errorCode"
     :empty="!data?.items.length"
     title="尚无模型配置记录"
-    description="点击页面上方的「添加模型」，为当前工作空间保存第一条配置。"
+    description="请添加语言、图片和视频模型，并分别设为默认。语言模型同时配置向量模型，供品牌知识库使用。"
     icon="spark"
     @retry="reload()"
   >
@@ -265,7 +265,7 @@ async function test(provider: Provider) {
               {{
                 (provider.effective_config || provider.config)?.credential_source === 'stored'
                   ? '当前工作空间的加密密钥'
-                  : '服务端默认凭据'
+                  : user.userInfo?.environment_credentials ? '服务端默认凭据' : '请配置企业密钥'
               }}
             </dd>
           </div>
@@ -282,7 +282,7 @@ async function test(provider: Provider) {
           {{ runtimeLabels[provider.runtime_status || ''] || '请刷新以获取配置状态' }}
         </p>
         <p v-if="provider.configuration_status === 'pending'" class="notice notice-warning">
-          旧配置尚未应用，当前沿用服务端默认。请重新保存以确认模型与凭据来源。
+          旧配置尚未应用。请重新保存以确认模型与凭据来源。
         </p>
         <div class="row wrap">
           <button
@@ -373,7 +373,7 @@ async function test(provider: Provider) {
       <div class="form-group">
         <label for="provider-source">凭据来源</label>
         <select id="provider-source" v-model="form.source" class="form-select" :disabled="busy">
-          <option v-if="form.service !== 'siliconflow'" value="environment">使用服务端默认凭据</option>
+          <option v-if="form.service !== 'siliconflow' && user.userInfo?.environment_credentials" value="environment">使用服务端默认凭据</option>
           <option value="stored">使用当前工作空间的密钥</option>
         </select>
       </div>

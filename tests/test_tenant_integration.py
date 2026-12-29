@@ -251,6 +251,11 @@ async def test_zip_requires_current_review_and_archived_round(context, monkeypat
         assert audit["passed"] == 1 and audit["human_review"]["decision"] == "approved"
 
     media_url = manifest["media_assets"][0]["url"]
+    def preview_object(key, size):
+        assert not session.in_transaction(), "Client streaming must not hold a database transaction"
+        yield from read_object(key, size)
+
+    monkeypatch.setattr(asset_api, "iter_object", preview_object)
     assert (await client.get(media_url)).status_code == 200
     assert (await client.get(media_url, headers={"Authorization": ""})).status_code == 401
     assets[0].tenant_id = context["tenant_b"]
@@ -287,7 +292,7 @@ async def test_editing_copy_invalidates_previous_approval(context):
 
 
 @pytest.mark.parametrize(("edit_during_review", "legacy_error"), [(False, False), (True, False), (False, True)])
-async def test_copy_only_review_reuses_media_and_discards_superseded_result(context, monkeypatch, edit_during_review, legacy_error):
+async def test_copy_only_review_reuses_media_and_discards_superseded_result(provider_context, monkeypatch, edit_during_review, legacy_error):
     from unittest.mock import AsyncMock
 
     from sqlalchemy import select
@@ -298,6 +303,7 @@ async def test_copy_only_review_reuses_media_and_discards_superseded_result(cont
     from app.services.copy_service import CopyService
     from app.services.delivery_content import DELIVERY_MEDIA
 
+    context = provider_context
     client, session = context["client"], context["session"]
     task_id, tenant_id = context["task"], context["tenant_a"]
     task = await session.get(Task, task_id)
@@ -546,7 +552,10 @@ async def test_authenticated_model_operations_bind_tenant_provider(provider_cont
     monkeypatch.setattr(QwenLLMClient,'chat_completion',fake)
     result=await ctx['client'].post(path,json=payload)
     assert result.status_code==200
-    assert observed==[('offline-tenant-a-key',ctx['default'].config['model'])]
+    if path == '/api/v1/skus':
+        assert observed == []  # Manual save never spends model credits.
+    else:
+        assert observed==[('offline-tenant-a-key',ctx['default'].config['model'])]
 
 
 async def test_knowledge_index_and_query_use_tenant_embedding_configuration(provider_context,monkeypatch):

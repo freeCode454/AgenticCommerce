@@ -1,19 +1,29 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useResource } from '@/composables/useResource'
 import { useCollection } from '@/composables/useCollection'
 import { dateText, moneyText, numberText, outputText } from '@/utils/format'
-import type { CostSummary, OperationLog } from '@/types'
+import type { CostSummary, OperationLog, WorkspaceResults as Results } from '@/types'
+import WorkspaceResults from '@/components/ui/WorkspaceResults.vue'
 import PageHeading from '@/components/ui/PageHeading.vue'
 import PageState from '@/components/ui/PageState.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
+const route = useRoute(), router = useRouter()
+const period = ref(['7', '30', '90'].includes(String(route.query.days)) ? Number(route.query.days) : 30)
+const results = useResource<Results>(() => '/audit/results?days=' + period.value)
+watch(period, days => {
+  void router.replace({ query: { ...route.query, days: days === 30 ? undefined : String(days) } })
+  void results.reload()
+})
 const { data: cost, loading, error, errorCode, reload } = useResource<CostSummary>('/audit/costs'),
   list = useCollection<OperationLog>('/audit/logs', 10, { action: '' }),
   selected = ref<OperationLog | null>(null),
   open = ref(false)
 function refresh() {
+  void results.reload()
   void reload()
   void list.reload()
 }
@@ -25,14 +35,21 @@ function viewRecord(record: OperationLog) {
 <template>
   <PageHeading
     title="用量与费用"
-    description="查看模型用量、预估费用和操作记录。"
+    description="查看企业实际产出、模型用量和操作记录。"
   >
-    <button class="btn btn-secondary" :disabled="loading || list.loading" @click="refresh">
+    <select class="select" aria-label="产出统计周期" v-model.number="period">
+      <option v-for="days in [7, 30, 90]" :key="days" :value="days">近 {{ days }} 天</option>
+    </select>
+    <button class="btn btn-secondary" :disabled="loading || list.loading || results.loading.value" @click="refresh">
       <AppIcon name="refresh" :size="16" />
       刷新数据
     </button>
   </PageHeading>
-  <PageState :loading="loading" :error="error" :error-code="errorCode" @retry="reload()">
+  <PageState :loading="results.loading.value" :error="results.error.value" :error-code="results.errorCode.value" :show-retry="false">
+    <WorkspaceResults v-if="results.data.value" :results="results.data.value" />
+  </PageState>
+  <h2 class="content-title mb-4">累计模型用量</h2>
+  <PageState :loading="loading" :error="error" :error-code="errorCode" :show-retry="false">
     <div class="metrics-grid">
       <article class="metric metric-cost">
         <div class="metric-top">
@@ -105,6 +122,7 @@ function viewRecord(record: OperationLog) {
   </form>
   <PageState
     :loading="list.loading"
+    :show-retry="false"
     :error="list.error"
     :error-code="list.errorCode"
     :empty="!list.items.length"

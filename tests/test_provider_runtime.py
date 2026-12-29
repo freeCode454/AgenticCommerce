@@ -183,8 +183,12 @@ async def test_legacy_records_do_not_override_runtime_and_explicit_test_requires
     provider = row(master)
     provider.config = {"model": "old-draft-model"}
     async with provider_scope("tenant-a", database([provider])):
-        assert ProviderFactory.get_llm_client().api_key == "server-test-secret"
+        assert ProviderFactory.get_llm_client().api_key == ""
+        assert ProviderFactory.get_image_client().api_key == ""
+        assert ProviderFactory.get_video_client().api_key == ""
         assert ProviderFactory.get_llm_client().model is None
+    async with provider_scope(settings.ENV_PROVIDER_TENANT_ID, database([])):
+        assert ProviderFactory.get_llm_client().api_key == "server-test-secret"
     with pytest.raises(ProviderConfigurationError):
         async with provider_scope(
             "tenant-a", database([provider]), provider_id=provider.id

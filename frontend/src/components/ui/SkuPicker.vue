@@ -10,7 +10,7 @@ const props = withDefaults(defineProps<{ modelValue: Sku[]; multiple?: boolean; 
   multiple: false,
 })
 const emit = defineEmits<{ 'update:modelValue': [value: Sku[]] }>()
-const list = useCollection<Sku>('/skus', 8),
+const list = useCollection<Sku>('/skus', 8, { writable: 'true' }),
   query = ref('')
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(query, () => {
@@ -64,7 +64,7 @@ function choose(sku: Sku) {
     :error-code="list.errorCode"
     :empty="!list.items.length"
     title="没有找到商品"
-    description="换个关键词，或先到商品资料中录入商品。"
+    description="换个关键词、录入新商品，或请企业管理员将你设为商品负责人。"
     icon="box"
     @retry="list.reload()"
   >

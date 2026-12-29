@@ -72,7 +72,12 @@ async def websocket_endpoint(websocket: WebSocket, task_id: str, db: AsyncSessio
             if remaining <= 0:
                 await websocket.close(code=4401)
                 return
-            data = await asyncio.wait_for(websocket.receive_text(), timeout=min(60, remaining))
+            try:
+                data = await asyncio.wait_for(websocket.receive_text(), timeout=min(30, remaining))
+            except asyncio.TimeoutError:
+                data = None
+            await authenticate_token(frame["token"], db)
+            await db.rollback()
             if data == "ping":
                 await websocket.send_json({"type": "pong"})
     except (HTTPException, ValueError, asyncio.TimeoutError):

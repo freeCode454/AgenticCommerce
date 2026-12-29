@@ -7,7 +7,9 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.core.deps import get_db, get_current_user_and_tenant, require_admin
+from app.core.deps import get_db, get_current_user_and_tenant
+from app.models import Task
+from app.services.product_access import require_product_for
 from app.services.compliance_service import ComplianceService
 from app.services.delivery_review import decide_delivery, review_copy
 from app.services.task_queue import TaskConflictError
@@ -40,6 +42,7 @@ async def run_copy_review(
 ) -> dict:
     if not request_key.strip():
         raise HTTPException(status_code=422, detail="请求标识不能为空")
+    await require_product_for(db, user, Task, task_id)
     try:
         result = await review_copy(db, user["tenant_id"], task_id, user["user_id"], request_key, req.report_id)
     except LookupError as error:
@@ -54,8 +57,9 @@ async def submit_human_review(
     task_id: str,
     req: HumanReviewRequest,
     db: AsyncSession = Depends(get_db),
-    user: dict = Depends(require_admin),
+    user: dict = Depends(get_current_user_and_tenant),
 ) -> dict:
+    await require_product_for(db, user, Task, task_id)
     if req.decision == "rejected" and not req.note:
         raise HTTPException(status_code=422, detail="请填写驳回原因")
     try:

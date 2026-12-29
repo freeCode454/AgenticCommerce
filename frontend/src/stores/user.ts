@@ -43,6 +43,14 @@ export const useUserStore = defineStore('user', () => {
     inFlight = request
     return request
   }
+  function canManage(item?: { assignee_ids?: string[] } | null) {
+    const identity = userInfo.value
+    return !!identity && (identity.role === 'admin'
+      || !!item?.assignee_ids?.includes(identity.user_id || identity.id || ''))
+  }
   window.addEventListener('auth-expired', clearToken)
-  return { token, userInfo, identityError, setToken, clearToken, fetchUser }
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'token' && event.newValue !== token.value) window.location.reload()
+  })
+  return { token, userInfo, identityError, setToken, clearToken, fetchUser, canManage }
 })

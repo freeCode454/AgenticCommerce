@@ -4,7 +4,7 @@
 """
 
 import logging
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.base import BaseService
 from app.core.security import verify_password, create_access_token
@@ -22,7 +22,7 @@ class AuthService(BaseService):
         Returns: {"access_token": str, "user": dict}
         Raises: ValueError 如果认证失败
         """
-        query = select(User).where(User.email == email, User.is_deleted == 0)
+        query = select(User).where(func.lower(func.btrim(User.email)) == email.strip().lower(), User.is_deleted == 0)
         result = await self.session.execute(query)
         user = result.scalar_one_or_none()
 
@@ -41,6 +41,7 @@ class AuthService(BaseService):
         token_payload = {
             "user_id": user.id,
             "tenant_id": user.tenant_id,
+            "session_version": user.session_version,
             "name": user.name,
             "email": user.email,
             "role": user.role,

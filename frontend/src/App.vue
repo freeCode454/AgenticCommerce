@@ -44,7 +44,7 @@ const results = computed(() =>
 )
 const initial = computed(() => user.userInfo?.name?.slice(0, 1) || 'A')
 const roleLabel = computed(() =>
-  user.userInfo?.role === 'admin' ? '管理员' : user.userInfo ? '工作空间成员' : '正在获取身份',
+  user.userInfo?.role === 'admin' ? '企业管理员' : user.userInfo ? '成员' : '正在获取身份',
 )
 function closeAccount(restoreFocus = false) {
   const focusedInside = accountMenu.value?.contains(document.activeElement)

@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.task_config import TaskConfig
 from app.core.deps import get_current_user_and_tenant, get_db
 from app.services.batch_service import BatchService
+from app.services.product_access import require_products
+from app.services.provider_runtime import check_generation_models
 from app.services.task_queue import TaskConflictError
 
 router = APIRouter(prefix="/batches", tags=["批次生成管理"])
@@ -43,6 +45,8 @@ async def create_batch(
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """创建批次并批量生成商品任务"""
+    await require_products(db, user_tenant, req.sku_ids)
+    await check_generation_models(db, user_tenant["tenant_id"])
     svc = BatchService(db)
     try:
         result = await svc.create_batch(

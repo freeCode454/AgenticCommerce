@@ -2,7 +2,8 @@ import axios from 'axios'
 
 export function errorMessage(error: unknown, fallback = '请求未完成，请稍后重试'): string {
   if (axios.isAxiosError(error)) {
-    if (error.response?.status === 403) return '你没有访问此功能的权限，请联系管理员。'
+    if (error.response?.status === 403) return typeof error.response.data?.detail === 'string'
+      ? error.response.data.detail : '你没有访问此功能的权限，请联系管理员。'
     if (error.response?.status === 401) return '登录已失效，请重新登录。'
     const data = error.response?.data
     if (typeof data?.detail === 'string') return data.detail

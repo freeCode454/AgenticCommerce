@@ -5,9 +5,11 @@
 
 from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.core.deps import get_db, get_current_user_and_tenant
+from app.core.deps import get_db, get_current_user_and_tenant, require_admin
+from app.services.workspace import change_assignees
+from app.services.product_access import require_products
 from app.services.sku_service import SkuService
 
 router = APIRouter(prefix="/skus", tags=["商品SKU管理"])
@@ -34,12 +36,18 @@ async def list_skus(
     page_size: int = Query(10, ge=1, le=100),
     q: Optional[str] = None,
     category: Optional[str] = None,
+    mine: bool = False,
+    writable: bool = False,
     db: AsyncSession = Depends(get_db),
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """分页查询商品 SKU 列表"""
     svc = SkuService(db)
-    items, total = await svc.list_skus(user_tenant["tenant_id"], page, page_size, q, category)
+    assigned_only = mine or (writable and user_tenant["role"] != "admin")
+    items, total = await svc.list_skus(
+        user_tenant["tenant_id"], page, page_size, q, category,
+        assignee_id=user_tenant["user_id"] if assigned_only else None,
+    )
     return {"code": 200, "data": {"items": items, "total": total, "page": page, "page_size": page_size}, "message": "获取成功"}
 
 
@@ -104,6 +112,20 @@ async def get_sku(
     return {"code": 200, "data": result, "message": "获取成功"}
 
 
+class AssignmentRequest(BaseModel):
+    assignee_ids: List[str] = Field(min_length=1, max_length=100)
+    previous_ids: List[str] = Field(max_length=100)
+
+
+@router.put("/{sku_id}/assignees")
+async def assign_product(
+    sku_id: str, req: AssignmentRequest, db: AsyncSession = Depends(get_db),
+    actor: dict = Depends(require_admin),
+) -> dict:
+    await change_assignees(db, actor, sku_id, req.assignee_ids, req.previous_ids)
+    return {"code": 200, "data": {"id": sku_id}, "message": "负责人已更新"}
+
+
 @router.put("/{sku_id}")
 async def update_sku(
     sku_id: str,
@@ -112,6 +134,7 @@ async def update_sku(
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """更新商品 SKU 信息"""
+    await require_products(db, user_tenant, [sku_id])
     svc = SkuService(db)
     try:
         result_id = await svc.update_sku(user_tenant["tenant_id"], sku_id, req.model_dump())
@@ -127,6 +150,7 @@ async def delete_sku(
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """逻辑删除商品 SKU"""
+    await require_products(db, user_tenant, [sku_id])
     svc = SkuService(db)
     result_id = await svc.delete_sku(user_tenant["tenant_id"], sku_id)
     return {"code": 200, "data": {"id": result_id}, "message": "删除成功"}

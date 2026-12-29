@@ -6,6 +6,7 @@ import client from '@/api/client'
 import { useTaskWorkspace } from '@/composables/useTaskWorkspace'
 import { createSubmissionKey } from '@/utils/submissionKey'
 import { useUiStore } from '@/stores/ui'
+import { useUserStore } from '@/stores/user'
 import { dateText, errorMessage, fullCopy, moneyText, outputText } from '@/utils/format'
 import type { ApiResponse, Asset } from '@/types'
 import { assetKind } from '@/utils/assetKind'
@@ -35,6 +36,8 @@ const {
   reconnectNow,
 } = useTaskWorkspace(taskId)
 const preview = ref<Asset | null>(null)
+const user = useUserStore()
+const canManage = computed(() => user.canManage(detail.value?.task))
 const tab = ref('copy'),
   drawer = ref(false),
   selected = ref(''),
@@ -221,12 +224,12 @@ function openNode(key: string) {
           <button v-if="!error" class="icon-button" aria-label="刷新任务" :disabled="refreshing" @click="refresh">
             <AppIcon name="refresh" :size="17" />
           </button>
-          <button v-if="running" class="btn btn-secondary btn-sm" :disabled="canceling" @click="cancel">
+          <button v-if="canManage && running" class="btn btn-secondary btn-sm" :disabled="canceling" @click="cancel">
             {{ canceling ? '正在取消…' : '取消任务' }}
           </button>
           <button
-            v-if="(['failed', 'canceled'].includes(detail.task.status) && !canRecoverReview) || reviewReport?.human_review?.decision === 'rejected'
-              || (detail.task.status === 'review_required' && !detail.review_media_complete)"
+            v-if="canManage && ((['failed', 'canceled'].includes(detail.task.status) && !canRecoverReview) || reviewReport?.human_review?.decision === 'rejected'
+              || (detail.task.status === 'review_required' && !detail.review_media_complete))"
             class="btn btn-secondary btn-sm"
             :disabled="retrying || canceling"
             @click="retry"
@@ -236,6 +239,7 @@ function openNode(key: string) {
           </button>
         </div>
       </div>
+      <div v-if="!canManage" class="notice">你可以查看这件商品的进度与成果。如需编辑或审核，请联系企业管理员将你设为负责人。</div>
       <div v-if="detail.task.status === 'canceled'" class="notice">
         <AppIcon name="info" />
         <span>{{ detail.task.error_message || '已停止本地后续步骤。' }}</span>
@@ -374,7 +378,7 @@ function openNode(key: string) {
                     {{ word }}
                   </span>
                 </div>
-                <RouterLink :to="`/copies?task_id=${taskId}`" class="btn btn-secondary spaced">
+                <RouterLink v-if="canManage" :to="`/copies?task_id=${taskId}`" class="btn btn-secondary spaced">
                   <AppIcon name="edit" :size="16" />
                   到文案库编辑
                 </RouterLink>
@@ -436,13 +440,13 @@ function openNode(key: string) {
                 description="审核节点执行后，会显示真实评分及改进建议。"
                 icon="shield"
               />
-              <DeliveryReviewActions :key="detail.task.id" :detail="detail" @changed="refresh" />
+              <DeliveryReviewActions v-if="canManage" :key="detail.task.id" :detail="detail" @changed="refresh" />
               <RouterLink
                 v-if="detail.task.status === 'completed'"
-                to="/packages"
+                :to="{ path: '/packages', query: { task_id: detail.task.id } }"
                 class="btn btn-secondary spaced"
               >
-                查看交付中心
+                查看交付清单
                 <AppIcon name="arrow-right" :size="16" />
               </RouterLink>
             </template>

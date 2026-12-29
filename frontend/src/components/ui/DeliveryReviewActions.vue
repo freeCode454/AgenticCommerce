@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue'
 import client from '@/api/client'
 import { useUiStore } from '@/stores/ui'
-import { useUserStore } from '@/stores/user'
 import { errorMessage } from '@/utils/format'
 import { createSubmissionKey } from '@/utils/submissionKey'
 import type { ApiResponse, Report, TaskDetail } from '@/types'
@@ -11,7 +10,6 @@ import AppDialog from './AppDialog.vue'
 const props = defineProps<{ detail: TaskDetail }>()
 const emit = defineEmits<{ changed: [] }>()
 const ui = useUiStore()
-const user = useUserStore()
 const report = computed(() => props.detail.compliance_report)
 const base = computed(() => `/compliance/tasks/${encodeURIComponent(props.detail.task.id)}`)
 const reviewKey = createSubmissionKey()
@@ -106,10 +104,9 @@ async function saveDecision() {
   <section v-if="canDecide" class="notice wrap mt-5">
     <div>
       <p>交付前请核对本任务的文案、三张图片和视频。</p>
-      <p v-if="user.userInfo?.role !== 'admin'">等待工作空间管理员提交审核结论。</p>
-      <p v-else-if="!detail.review_media_complete">当前素材不完整，暂不能批准交付。</p>
+      <p v-if="!detail.review_media_complete">当前素材不完整，暂不能批准交付。</p>
     </div>
-    <div v-if="user.userInfo?.role === 'admin'" class="row wrap">
+    <div class="row wrap">
       <button class="btn btn-secondary" @click="startDecision('rejected')">驳回交付</button>
       <button class="btn btn-primary" :disabled="!detail.review_media_complete" @click="startDecision('approved')">
         批准交付

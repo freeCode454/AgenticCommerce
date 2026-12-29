@@ -12,6 +12,7 @@ from app.core.deps import get_current_user_and_tenant, get_db
 from app.models.log import OperationLog
 from app.models.provider_job import ProviderJob
 from app.models.task_node_run import TaskNodeRun
+from app.services.workspace_results import workspace_results
 
 router = APIRouter(prefix="/audit", tags=["审计与成本大盘"])
 
@@ -53,6 +54,15 @@ async def list_operation_logs(
 
     return {"code": 200, "data": {"items": items, "total": total, "page": page, "page_size": page_size}, "message": "获取成功"}
 
+@router.get("/results")
+async def get_results(
+    days: int = Query(30, ge=1, le=90),
+    db: AsyncSession = Depends(get_db),
+    user: dict = Depends(get_current_user_and_tenant),
+) -> dict:
+    return {"code": 200, "data": await workspace_results(db, user["tenant_id"], days)}
+
+
 @router.get("/costs")
 async def get_cost_analytics(
     db: AsyncSession = Depends(get_db),
@@ -67,7 +77,7 @@ async def get_cost_analytics(
         func.sum(TaskNodeRun.completion_tokens),
         func.sum(TaskNodeRun.cost),
         func.count(TaskNodeRun.id),
-    ).where(TaskNodeRun.tenant_id == tenant_id)
+    ).where(TaskNodeRun.tenant_id == tenant_id, TaskNodeRun.is_deleted == 0)
 
     res = await db.execute(sum_query)
     p_tokens, c_tokens, total_cost, run_count = res.first()

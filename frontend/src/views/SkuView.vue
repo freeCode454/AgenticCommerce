@@ -4,6 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import client from '@/api/client'
 import { useCollection } from '@/composables/useCollection'
 import { useUiStore } from '@/stores/ui'
+import { useUserStore } from '@/stores/user'
+import AssignProductDialog from '@/components/ui/AssignProductDialog.vue'
+import StatusBadge from '@/components/ui/StatusBadge.vue'
 import { errorMessage, safeUrl } from '@/utils/format'
 import type { Sku, ApiResponse } from '@/types'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -13,6 +16,9 @@ import AppDialog from '@/components/ui/AppDialog.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import MediaPreview from '@/components/ui/MediaPreview.vue'
 import TaskCreateDialog from '@/components/ui/TaskCreateDialog.vue'
+const user = useUserStore()
+const assignment = ref<Sku>()
+const mine = ref(false)
 const route = useRoute(),
   router = useRouter(),
   ui = useUiStore(),
@@ -40,15 +46,17 @@ let debounce: ReturnType<typeof setTimeout> | undefined
 function resetFilters() {
   query.value = ''
   category.value = ''
+  mine.value = false
 }
-watch([query, category], ([term, type], [, previousType]) => {
+watch([query, category, mine], ([term, type, own], [, previousType, previousOwn]) => {
   clearTimeout(debounce)
   const apply = () => {
     list.params.q = term.trim() || undefined
     list.params.category = type || undefined
+    list.params.mine = own ? 'true' : undefined
     void list.reload(true)
   }
-  if (type !== previousType || !term) apply()
+  if (type !== previousType || own !== previousOwn || !term) apply()
   else debounce = setTimeout(apply, 300)
 })
 onUnmounted(() => clearTimeout(debounce))
@@ -151,17 +159,6 @@ async function save() {
     formError.value = '请填写有效的 HTTP 或 HTTPS 图片地址。'
     return
   }
-  if (
-    !editing.value &&
-    !Object.keys(values).length &&
-    form.value.description.trim() &&
-    !(await ui.confirm(
-      '保存并提取规格',
-      '当前没有填写规格，保存时服务会调用 AI 提取，可能产生费用。你也可以取消并手动填写。',
-      '保存并提取',
-    ))
-  )
-    return
   busy.value = true
   try {
     const payload = {
@@ -206,7 +203,7 @@ function create(sku: Sku) {
 }
 </script>
 <template>
-  <PageHeading title="商品资料" description="管理商品信息、规格与参考图，选择商品创建生成任务。">
+  <PageHeading title="商品资料" description="新商品由录入人负责。企业管理员可分配给多位同事，每人都能独立完成创作与交付。">
     <button class="btn btn-primary" @click="open()">
       <AppIcon name="plus" :size="17" />
       录入新商品
@@ -229,6 +226,7 @@ function create(sku: Sku) {
         <option>数码配件</option>
         <option>家居生活</option>
       </select>
+        <label class="checkbox-label mine-filter"><input v-model="mine" type="checkbox" />我负责的</label>
     </div>
     <div class="row">
       <button v-if="!list.error" class="icon-button" title="刷新商品" aria-label="刷新" :disabled="list.loading" @click="list.reload()">
@@ -249,12 +247,12 @@ function create(sku: Sku) {
     :error="list.error"
     :error-code="list.errorCode"
     :empty="!list.items.length"
-    :title="query || category ? '没有匹配的商品' : '还没有商品资料'"
-    :description="query || category ? '换个关键词，或清除筛选条件。' : '录入名称、规格和参考图后，就能创建生成任务。'"
+    :title="query || category || mine ? '没有匹配的商品' : '还没有商品资料'"
+    :description="query || category || mine ? '更换或清除筛选条件，也可联系管理员分配商品。' : '录入名称、规格和参考图后，就能创建生成任务。'"
     icon="box"
     @retry="list.reload()"
   >
-    <template v-if="query || category" #action>
+    <template v-if="query || category || mine" #action>
       <button class="btn btn-secondary" @click="resetFilters">清除筛选</button>
     </template>
     <div class="products-grid" :class="{ 'products-list': compact }">
@@ -268,6 +266,17 @@ function create(sku: Sku) {
             <h2 :title="sku.name">{{ sku.name }}</h2>
             <span class="code-pill">{{ sku.code }}</span>
             <span v-if="compact" class="subtle">{{ sku.category || '未分类' }}</span>
+            <div class="product-team">
+              <span class="owners" :title="sku.assignees?.map(m => m.name).join('、')">
+                负责人 · {{ sku.assignees?.map(m => m.name).join('、') || '待分配' }}
+              </span>
+              <button v-if="user.userInfo?.role === 'admin'" class="text-button" :aria-label="'分配负责人 ' + sku.name" @click="assignment = sku">分配</button>
+            </div>
+            <div v-if="sku.latest_task" class="product-team">
+              <RouterLink class="text-button" :to="'/workbench/' + sku.latest_task.id">最近任务 <StatusBadge :status="sku.latest_task.status" /></RouterLink>
+              <RouterLink v-if="sku.latest_task.total > 1" class="text-button" :to="{ path: '/tasks', query: { sku_id: sku.id } }">全部 {{ sku.latest_task.total }} 次</RouterLink>
+            </div>
+            <div v-else class="product-team no-tasks">尚未生成内容</div>
           </div>
           <p>{{ sku.description || '暂未填写商品描述' }}</p>
           <div class="product-specs">
@@ -281,7 +290,7 @@ function create(sku: Sku) {
             </span>
             <span v-if="!Object.keys(sku.specs || {}).length">待补充商品规格</span>
           </div>
-          <div class="product-actions">
+          <div v-if="user.canManage(sku)" class="product-actions">
             <button class="btn btn-sm product-create" @click="create(sku)">
               <AppIcon name="spark" :size="16" />
               生成内容
@@ -303,6 +312,7 @@ function create(sku: Sku) {
               <AppIcon name="trash" :size="17" />
             </button>
           </div>
+          <div v-else class="product-actions subtle">仅可查看 · 联系管理员加入负责人</div>
         </div>
       </article>
     </div>
@@ -331,7 +341,7 @@ function create(sku: Sku) {
               id="sku-code"
               v-model="form.code"
               required
-              maxlength="128"
+              maxlength="64"
               class="input"
               placeholder="例如 OUT-2026-001"
               :disabled="!!editing || busy"
@@ -439,7 +449,7 @@ function create(sku: Sku) {
       </div>
       <p class="cost-note">
         <AppIcon name="info" :size="16" />
-        AI 提取可能产生费用。创建商品时若有描述但未填规格，保存也会触发提取。
+        仅点击「AI 提取规格」并确认后才调用模型。直接保存商品不会产生模型费用。
       </p>
       <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
     </form>
@@ -453,6 +463,8 @@ function create(sku: Sku) {
       </button>
     </template>
   </AppDialog>
+  <AssignProductDialog v-if="assignment" :product="assignment" @close="assignment = undefined"
+    @saved="assignment = undefined; list.reload()" />
   <TaskCreateDialog
     v-if="creation"
     v-model="creation"
@@ -460,3 +472,11 @@ function create(sku: Sku) {
     @created="router.push(`/workbench/${$event}`)"
   />
 </template>
+<style scoped>
+.product-team { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; width: 100%; font-size: 13px; color: var(--text-muted); }
+.owners { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.product-team .text-button { font-size: 13px; min-height: 30px; }
+.no-tasks { min-height: 30px; }
+.mine-filter { white-space: nowrap; min-height: 40px; }
+@media (max-width: 767px) { .product-team .text-button, .mine-filter { min-height: 44px; } }
+</style>

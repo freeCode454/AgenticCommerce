@@ -1,9 +1,17 @@
-from sqlalchemy import String, JSON
+from sqlalchemy import JSON, Index, String, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
-from .base import Base, AuditMixin
+
+from .base import AuditMixin, Base
+
 
 class Sku(Base, AuditMixin):
     __tablename__ = "ac_sku"
+    __table_args__ = (
+        Index("ix_sku_assignees", "assignee_ids", postgresql_using="gin"),
+        Index("uq_live_sku_code", "tenant_id", "code", unique=True, postgresql_where=text("is_deleted = 0")),
+    )
+    assignee_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default=text("'[]'::jsonb"))
     code: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(256), nullable=False)
     category: Mapped[str] = mapped_column(String(64), nullable=False)

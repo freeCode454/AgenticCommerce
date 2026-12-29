@@ -475,6 +475,8 @@ class ProviderFactory:
         binding = runtime.get("llm") if runtime else None
         if binding:
             return QwenLLMClient(binding.api_key, binding.model, binding.embedding_model, service=binding.service)
+        if runtime and runtime.tenant_id != settings.ENV_PROVIDER_TENANT_ID:
+            return QwenLLMClient(api_key="")
         return QwenLLMClient()
 
     @staticmethod
@@ -483,6 +485,8 @@ class ProviderFactory:
         binding = runtime.get("image") if runtime else None
         if binding:
             return WanxImageClient(binding.api_key, binding.model)
+        if runtime and runtime.tenant_id != settings.ENV_PROVIDER_TENANT_ID:
+            return WanxImageClient(api_key="")
         return WanxImageClient()
 
     @staticmethod
@@ -491,4 +495,6 @@ class ProviderFactory:
         binding = runtime.get("video") if runtime else None
         if binding:
             return KlingVideoClient(binding.api_key, binding.model, binding.api_base)
+        if runtime and runtime.tenant_id != settings.ENV_PROVIDER_TENANT_ID:
+            return KlingVideoClient(api_key="")
         return KlingVideoClient()
