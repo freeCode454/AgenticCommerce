@@ -25,17 +25,73 @@ for (const create of [true, false]) {
     } else {
       await dialog.getByLabel('邀请码', { exact: true }).fill('offline-test-code')
     }
-    await dialog.getByLabel('企业邮箱').fill('employee@example.test')
+    await dialog.getByLabel(create ? '管理员登录邮箱' : '受邀邮箱', { exact: true }).fill('employee@example.test')
     await dialog.getByLabel('设置密码').fill('offline-test-password')
     await dialog.getByRole('button', { name: create ? '创建并登录' : '加入并登录' }).click()
     await expect(page).toHaveURL(/\/dashboard$/)
     expect(h.writes.map(w => w.path)).toEqual([action, '/auth/login'])
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('offline-test-code')
+    expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('offline-test-code')
+    expect(h.requests.every(r => !r.query.toString().includes('offline-test-code'))).toBeTruthy()
   })
 }
 
+test('加入时不复用上次登录邮箱，完整邀请可粘贴，错误后清除密码，关闭后清除邀请码', async ({ page }) => {
+  const h = await setup(page, { auth: false })
+  await page.addInitScript(() => localStorage.setItem('remembered-email', 'admin@example.test'))
+  h.handler = async (route, path) => {
+    if (path !== '/workspace/activate') return false
+    await route.fulfill({ status: 400, json: { detail: '邀请码无效' } })
+    return true
+  }
+  await page.goto('/login')
+  await expect(page.getByLabel('登录邮箱', { exact: true })).toHaveValue('admin@example.test')
+  const join = page.getByRole('button', { name: '使用邀请码加入' })
+  await join.click()
+  const dialog = page.getByRole('dialog')
+  const email = dialog.getByLabel('受邀邮箱', { exact: true })
+  const code = dialog.getByLabel('邀请码', { exact: true })
+  const password = dialog.getByLabel('设置密码')
+  await expect(email).toBeEmpty()
+  await email.evaluate((input) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '受邀邮箱：Member@example.test\r\n邀请码：offline_ABC-code\r\n使用邀请码加入')
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }))
+  })
+  await expect(email).toHaveValue('Member@example.test')
+  await expect(code).toHaveValue('offline_ABC-code')
+  await expect(password).toBeFocused()
+  expect(h.writes).toHaveLength(0)
+  const submit = dialog.getByRole('button', { name: '加入并登录' })
+  await password.fill('密'.repeat(25))
+  await submit.click()
+  await expect(password).toHaveAttribute('aria-invalid', 'true')
+  await expect(dialog).toContainText('超过 72 字节')
+  expect(h.writes).toHaveLength(0)
+  await password.fill('offline-password')
+  await submit.click()
+  await expect(dialog.getByRole('alert')).toContainText('请核对邀请中的邮箱')
+  await expect(password).toBeEmpty()
+  expect(h.writes.map(w => w.path)).toEqual(['/workspace/activate'])
+  expect(h.writes[0].body.email).toBe('member@example.test')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await join.click()
+  await expect(code).toBeEmpty()
+  await expect(email).toBeEmpty()
+  expect(page.url()).not.toContain('offline_ABC-code')
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('offline_ABC-code')
+})
+
 test('管理员在设置中生成邀请码，停用成员时必须交接商品', async ({ page }) => {
   const h = await setup(page)
+  let copied = ''
+  await page.exposeFunction('captureCopy', (text: string) => { copied = text })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: (value: string) => (window as any).captureCopy(value),
+    } })
+  })
   h.handler = async (route, path) => {
     if (path === '/workspace/members' && route.request().method() === 'POST') {
       await route.fulfill({ json: { data: { code: 'offline-only', expires_at: '2030-04-20T08:00:00Z' } } })
@@ -47,12 +103,24 @@ test('管理员在设置中生成邀请码，停用成员时必须交接商品',
   }
   await page.goto('/settings')
   await ready(page)
+  await expect(page.getByRole('heading', { name: '品牌资源' })).toHaveCount(0)
+  await expect(page.locator('a[download][href^="/brand/"]')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '服务状态' })).toBeVisible()
   await page.getByRole('button', { name: '邀请成员', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('成员姓名').fill('黄丽')
-  await dialog.getByLabel('工作邮箱').fill('third@example.test')
+  const email = dialog.getByLabel('受邀邮箱')
+  await email.fill('QA@example.test')
+  await dialog.getByRole('button', { name: '生成邀请码' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('已加入本企业')
+  expect(h.writes).toHaveLength(0)
+  await email.fill('Third@example.test')
   await dialog.getByRole('button', { name: '生成邀请码' }).click()
   await expect(dialog).toContainText('offline-only')
+  await dialog.getByRole('button', { name: '复制邀请信息' }).click()
+  await expect(dialog.getByRole('status')).toContainText('已复制')
+  expect(copied).toContain('受邀邮箱：third@example.test\n邀请码：offline-only')
+  expect(copied).not.toContain('http')
   await dialog.getByRole('button', { name: '完成' }).click()
   await expect(page.getByText('offline-only')).toHaveCount(0)
   await page.getByRole('button', { name: '停用', exact: true }).click()
@@ -107,6 +175,8 @@ test('同企业非负责人能查看成果，不能操作其他成员的商品�
   await page.goto('/settings')
   await ready(page)
   await expect(page.getByRole('button', { name: /邀请成员|停用/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /品牌资源|服务状态/ })).toHaveCount(0)
+  expect(h.requests.some(r => r.path === '/system/status')).toBeFalsy()
   await page.goto('/skus')
   await ready(page)
   await expect(page.getByRole('button', { name: /分配负责人|生成内容|编辑|删除/ })).toHaveCount(0)

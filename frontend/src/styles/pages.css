@@ -786,22 +786,6 @@
   color: var(--text-muted);
   line-height: 1.8;
 }
-.settings-brand {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-.settings-brand .brand {
-  padding: 15px 0;
-}
-.asset-links {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
 .file-row {
   display: flex;
   align-items: center;

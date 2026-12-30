@@ -1,8 +1,14 @@
-from sqlalchemy import String, SmallInteger
-from sqlalchemy.orm import Mapped, mapped_column
-from .base import Base, generate_uuid32, utc_now
 from datetime import datetime
-from sqlalchemy import DateTime
+
+from sqlalchemy import DateTime, SmallInteger, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .base import Base, generate_uuid32, utc_now
+
+# Reserved internal namespace, never a customer workspace.
+PLATFORM_ID = "__platform__"
+PLATFORM_ROLE = "platform_admin"
+
 
 class Tenant(Base):
     __tablename__ = "ac_tenant"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import client from '@/api/client'
@@ -24,34 +24,72 @@ const registration = useResource<{ enabled: boolean }>('/workspace/registration'
 const ui = useUiStore()
 const joining = ref(false), creating = ref(false), saving = ref(false)
 const company = ref(''), name = ref(''), workEmail = ref(''), newPassword = ref(''), code = ref(''), failure = ref('')
+const passwordTouched = ref(false), showNewPassword = ref(false)
+const passwordIssue = computed(() => {
+  if (Array.from(newPassword.value.trim()).length < 12) return '请设置至少 12 个字符的密码，首尾空格不计入长度。'
+  if (new TextEncoder().encode(newPassword.value).length > 72) return '密码超过 72 字节，请减少字符。'
+  return ''
+})
+watch(joining, (opened) => {
+  if (opened) return
+  company.value = name.value = workEmail.value = code.value = newPassword.value = failure.value = ''
+  passwordTouched.value = showNewPassword.value = false
+})
 function openJoin(create: boolean) {
   creating.value = create
-  company.value = name.value = code.value = newPassword.value = failure.value = ''
-  workEmail.value = email.value
+  // A remembered login may belong to the inviter or a different member.
+  workEmail.value = ''
+  visible.value = false
+  password.value = ''
   joining.value = true
+}
+function pasteInvite(event: ClipboardEvent) {
+  if (creating.value || saving.value) return
+  const text = event.clipboardData?.getData('text/plain').trim()
+  if (!text || !/[\r\n]/.test(text)) return
+  event.preventDefault()
+  const fields = text.match(/^受邀邮箱[：:]\s*([^\s@]+@[^\s@]+)\r?\n邀请码[：:]\s*([A-Za-z0-9_-]{1,128})(?:\r?\n|$)/)
+  if (!fields || fields[1].length > 128) {
+    workEmail.value = code.value = newPassword.value = ''
+    failure.value = '无法识别邀请信息，请分别输入受邀邮箱和邀请码。'
+    return
+  }
+  workEmail.value = fields[1]
+  code.value = fields[2]
+  failure.value = newPassword.value = ''
+  passwordTouched.value = false
+  document.getElementById('new-password')?.focus()
 }
 async function joinCompany() {
   if (saving.value) return
-  if (newPassword.value.trim().length < 12 || new TextEncoder().encode(newPassword.value).length > 72) {
-    failure.value = '密码至少需要 12 个字符，且不能超过 72 字节。'
+  passwordTouched.value = true
+  if (passwordIssue.value) {
+    document.getElementById('new-password')?.focus()
     return
   }
   failure.value = ''
   saving.value = true
   try {
+    const account = workEmail.value.trim().toLowerCase()
     await client.post(creating.value ? '/workspace/register' : '/workspace/activate', {
-      email: workEmail.value.trim(), password: newPassword.value,
+      email: account, password: newPassword.value,
       ...(creating.value ? { company: company.value.trim(), name: name.value.trim() } : { code: code.value.trim() }),
     })
-    joining.value = false
-    email.value = workEmail.value.trim()
+    if (account !== email.value.trim().toLowerCase()) remember.value = false
+    email.value = account
     visible.value = false
     password.value = newPassword.value
-    newPassword.value = code.value = ''
+    joining.value = false
     ui.notify(creating.value ? '企业工作空间已创建' : '已加入企业工作空间')
     await login()
+    password.value = ''
+    if (error.value) error.value = '账号已激活，自动登录未完成。请用刚设置的密码直接登录。'
   } catch (cause) {
-    failure.value = errorMessage(cause)
+    newPassword.value = ''
+    passwordTouched.value = showNewPassword.value = false
+    failure.value = !creating.value && statusCode(cause) === 400
+      ? '请核对邀请中的邮箱和最新邀请码。已加入的成员可直接登录，邀请过期请联系企业管理员重新邀请。'
+      : errorMessage(cause)
   } finally {
     saving.value = false
   }
@@ -99,18 +137,19 @@ async function login() {
     <section class="login-form-side">
       <div class="login-form-wrap">
         <h2>欢迎回到创作现场</h2>
-        <p class="login-subtitle">使用企业邮箱登录工作空间</p>
+        <p class="login-subtitle">使用账号绑定的邮箱登录，首次加入企业请使用邀请码。</p>
         <form @submit.prevent="login" :aria-busy="loading">
-          <label for="login-email">工作邮箱</label>
+          <label for="login-email">登录邮箱</label>
           <div class="login-input">
             <AppIcon name="mail" :size="18" />
             <input
               id="login-email"
-              v-model="email"
+              v-model.trim="email"
               type="email"
               required
               autocomplete="username"
-              placeholder="you@company.com"
+              placeholder="请输入登录邮箱"
+              maxlength="128"
               :disabled="loading"
               :aria-invalid="!!error"
               :aria-describedby="error ? 'login-error' : undefined"
@@ -159,32 +198,70 @@ async function login() {
         <div class="login-help access-options">
           <button class="text-button" :disabled="loading" @click="openJoin(false)">使用邀请码加入</button>
           <button v-if="registration.data.value?.enabled" class="text-button" :disabled="loading" @click="openJoin(true)">创建企业工作空间</button>
+          <button v-else-if="registration.error.value && registration.errorCode.value !== 403" class="text-button"
+            :disabled="registration.loading.value || loading" @click="registration.reload()">重新检查注册入口</button>
         </div>
       </div>
       <footer class="login-copyright">© {{ new Date().getFullYear() }} AgenticCommerce</footer>
     </section>
   </main>
   <AppDialog v-model="joining" :busy="saving" :title="creating ? '创建企业工作空间' : '加入企业工作空间'"
-    :description="creating ? '你将成为企业管理员。新空间独立保存商品、成员和模型配置。' : '请使用收到邀请的工作邮箱。邀请码由企业管理员提供，48 小时内有效。'">
-    <form id="workspace-access" @submit.prevent="joinCompany">
+    :description="creating ? '你将成为新工作空间的企业管理员。已有团队邀请时，请选择「使用邀请码加入」。' : '将管理员发来的完整邀请信息粘贴到受邀邮箱栏，或分别填写邮箱和邀请码。'">
+    <form v-if="joining" id="workspace-access" @submit.prevent="joinCompany" @input="failure = ''">
       <template v-if="creating">
-        <div class="field"><label for="company">企业名称</label><input id="company" v-model="company" autocomplete="organization" maxlength="128" class="input" required /></div>
-        <div class="field"><label for="personal-name">你的姓名</label><input id="personal-name" v-model="name" autocomplete="name" maxlength="64" class="input" required /></div>
+        <div class="field"><label for="company">企业名称</label>
+          <input id="company" v-model.trim="company" autocomplete="organization" maxlength="128" class="input" pattern=".*\S.*" :disabled="saving" required />
+        </div>
+        <div class="field"><label for="personal-name">你的姓名</label>
+          <input id="personal-name" v-model.trim="name" autocomplete="name" maxlength="64" class="input" pattern=".*\S.*" :disabled="saving" required />
+        </div>
       </template>
-      <div class="field"><label for="work-email">企业邮箱</label><input id="work-email" v-model="workEmail" class="input" type="email" autocomplete="username" required maxlength="128" /></div>
-      <div v-if="!creating" class="field"><label for="activation-code">邀请码</label><input id="activation-code" v-model="code" class="input" autocomplete="one-time-code" required maxlength="128" /></div>
-      <div class="field"><label for="new-password">设置密码</label><input id="new-password" v-model="newPassword" class="input" type="password" required minlength="12" maxlength="72" autocomplete="new-password" />
-        <p class="field-hint">至少 12 个字符，最多 72 字节。</p>
+      <div class="field">
+        <label for="work-email">{{ creating ? '管理员登录邮箱' : '受邀邮箱' }}</label>
+        <input id="work-email" v-model.trim="workEmail" class="input" type="email" :autocomplete="creating ? 'email' : 'off'"
+          :placeholder="creating ? '输入你本人的常用邮箱' : '填写邀请中指定的邮箱'" required maxlength="128" pattern=".+@.+\..+"
+          aria-describedby="work-email-hint" :disabled="saving" @paste="pasteInvite" />
+        <p id="work-email-hint" class="field-hint">{{ creating
+          ? '可用个人邮箱或公司邮箱，每个邮箱只能加入一家企业。'
+          : '请填写管理员邀请你的邮箱，加入后用它登录。' }}</p>
+      </div>
+      <div v-if="!creating" class="field">
+        <label for="activation-code">邀请码</label>
+        <input id="activation-code" v-model.trim="code" class="input" autocomplete="one-time-code" autocapitalize="off"
+          spellcheck="false" required maxlength="128" pattern=".*\S.*" aria-describedby="code-hint" :disabled="saving" @paste="pasteInvite" />
+        <p id="code-hint" class="field-hint">邀请码仅可使用一次，48 小时内有效。请使用最新一次邀请。</p>
+      </div>
+      <div class="field">
+        <label for="new-password">设置密码</label>
+        <div class="password-field">
+          <input id="new-password" v-model="newPassword" class="input" :type="showNewPassword ? 'text' : 'password'"
+            required autocomplete="new-password" :disabled="saving" :aria-invalid="passwordTouched && !!passwordIssue"
+            aria-describedby="password-help" @blur="passwordTouched = true" />
+          <button type="button" class="icon-button" :aria-label="showNewPassword ? '隐藏新密码' : '显示新密码'"
+            :aria-pressed="showNewPassword" :disabled="saving" @click="showNewPassword = !showNewPassword">
+            <AppIcon :name="showNewPassword ? 'eye-off' : 'eye'" :size="19" />
+          </button>
+        </div>
+        <p id="password-help" class="field-hint" :class="{ invalid: passwordTouched && passwordIssue }" aria-live="polite">
+          {{ passwordTouched && passwordIssue ? passwordIssue : '至少 12 个字符，最多 72 字节。' }}
+        </p>
       </div>
       <p v-if="failure" role="alert" class="form-error">{{ failure }}</p>
     </form>
     <template #footer>
       <button class="btn btn-secondary" :disabled="saving" @click="joining = false">取消</button>
-      <button class="btn btn-primary" type="submit" form="workspace-access" :disabled="saving">{{ creating ? '创建并登录' : '加入并登录' }}</button>
+      <button class="btn btn-primary" type="submit" form="workspace-access" :disabled="saving">
+        {{ saving ? '正在提交…' : creating ? '创建并登录' : '加入并登录' }}
+      </button>
     </template>
   </AppDialog>
 </template>
 <style scoped>
 .access-options { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 22px; }
 .access-options button { min-height: 44px; font-size: 13px; }
+.password-field { position: relative; }
+.password-field input { min-height: 44px; padding-right: 46px; }
+.password-field button { position: absolute; right: 0; top: 0; width: 44px; height: 44px; }
+.password-field input[aria-invalid=true] { border-color: var(--danger); }
+.field-hint.invalid { color: var(--danger); }
 </style>

@@ -3,6 +3,8 @@ import { useUserStore } from '@/stores/user'
 import { statusCode } from '@/utils/format'
 import { navigation } from '@/config/navigation'
 const views: Record<string, () => Promise<unknown>> = {
+  '/platform': () => import('@/views/PlatformView.vue'),
+  '/platform/logs': () => import('@/views/PlatformLogView.vue'),
   '/dashboard': () => import('@/views/DashboardView.vue'),
   '/skus': () => import('@/views/SkuView.vue'),
   '/tasks': () => import('@/views/TaskView.vue'),
@@ -24,7 +26,7 @@ const routes: RouteRecordRaw[] = [
       ({
         path: item.path,
         component: views[item.path],
-        meta: { title: item.title, group: item.group, admin: item.admin },
+        meta: { title: item.title, group: item.group, admin: item.admin, platform: item.platform },
       }) as RouteRecordRaw,
   ),
   {
@@ -65,7 +67,9 @@ router.beforeEach(async (to) => {
         return { path: '/login', query: { redirect: to.fullPath } }
     }
   }
-  if (to.meta.admin && user.userInfo && user.userInfo.role !== 'admin')
+  if (!user.userInfo) return true // The shell displays only a retry prompt until identity resolves.
+  if (user.userInfo.role === 'platform_admin') return to.meta.platform ? true : { path: '/platform' }
+  if (to.meta.platform || (to.meta.admin && user.userInfo.role !== 'admin'))
     return { path: '/forbidden' }
   return true
 })

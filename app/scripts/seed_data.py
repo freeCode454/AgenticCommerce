@@ -42,7 +42,7 @@ async def seed_data():
             user = User(
                 id="usr_admin",
                 tenant_id="tenant_default",
-                name="系统管理员",
+                name="初始管理员",
                 email=settings.BOOTSTRAP_ADMIN_EMAIL,
                 password=get_password_hash(settings.BOOTSTRAP_ADMIN_PASSWORD),
                 role="admin",

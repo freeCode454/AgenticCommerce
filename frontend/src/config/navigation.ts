@@ -4,9 +4,12 @@ export interface NavItem {
   icon: string
   group: string
   admin?: boolean
+  platform?: boolean
   placement?: 'account'
 }
 export const navigation: NavItem[] = [
+  { path: '/platform', title: '企业管理', icon: 'layers', group: '平台管理', platform: true },
+  { path: '/platform/logs', title: '操作记录', icon: 'file', group: '平台管理', platform: true },
   { path: '/dashboard', title: '工作台', icon: 'overview', group: '工作空间' },
   { path: '/skus', title: '商品资料', icon: 'box', group: '工作空间' },
   { path: '/tasks', title: '生成任务', icon: 'layers', group: '工作空间' },

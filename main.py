@@ -15,7 +15,7 @@ from app.conf.config import settings
 from app.clients.postgres import engine
 from app.clients.redis import redis_client
 from app.core.middlewares import RequestContextMiddleware
-from app.core.deps import get_current_user_and_tenant
+from app.core.deps import require_admin
 from fastapi import Depends, Request
 from app.clients.provider_factory import ProviderCallError, ProviderDiagnosticError
 from app.core.provider_keys import ProviderConfigurationError
@@ -107,7 +107,7 @@ async def readiness_check():
 
 
 @app.get("/api/v1/system/status", tags=["System"])
-async def system_status(user: dict = Depends(get_current_user_and_tenant)):
+async def system_status(user: dict = Depends(require_admin)) -> dict:
     from app.services.health_service import dependency_status
     return {"code": 200, "data": {
         "tenant_id": user["tenant_id"], "tenant_name": user["tenant_name"],

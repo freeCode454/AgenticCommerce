@@ -3,13 +3,13 @@
 核心业务: 用户登录验证、Token 签发、Token 刷新
 """
 
+import asyncio
 import logging
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.base import BaseService
 from app.core.security import verify_password, create_access_token
 from app.models.user import User
-from app.models.tenant import Tenant
+from app.models.tenant import PLATFORM_ID, PLATFORM_ROLE, Tenant
 
 logger = logging.getLogger("auth_service")
 
@@ -26,7 +26,8 @@ class AuthService(BaseService):
         result = await self.session.execute(query)
         user = result.scalar_one_or_none()
 
-        if not user or not verify_password(password, user.password):
+        if (not user or not password or len(password.encode()) > 72
+                or not await asyncio.to_thread(verify_password, password, user.password)):
             raise ValueError("邮箱或密码错误")
 
         if user.status != "active":
@@ -36,7 +37,11 @@ class AuthService(BaseService):
             Tenant.id == user.tenant_id, Tenant.is_deleted == 0, Tenant.status == "active",
         ))).scalar_one_or_none()
         if tenant is None:
-            raise ValueError("租户不可用")
+            raise ValueError("工作空间已暂停，请联系平台管理员")
+        if (tenant.id == PLATFORM_ID) != (user.role == PLATFORM_ROLE) or (
+            tenant.id == PLATFORM_ID and tenant.plan != "platform"
+        ):
+            raise ValueError("账号与工作空间不匹配")
 
         token_payload = {
             "user_id": user.id,
@@ -48,7 +53,7 @@ class AuthService(BaseService):
         }
         access_token = create_access_token(token_payload)
 
-        logger.info(f"用户登录成功: {email}")
+        logger.info("用户登录成功 user_id=%s", user.id)
         return {
             "access_token": access_token,
             "token_type": "bearer",

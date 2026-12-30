@@ -88,7 +88,7 @@ class SkuService(BaseService):
             await self.session.rollback()
             raise HTTPException(409, "当前工作空间已存在相同商品编码") from None
         await self.session.refresh(sku)
-        logger.info(f"新建 SKU: {code} / {name}")
+        logger.info("新建 SKU id=%s", sku.id)
         return {"id": sku.id, "code": sku.code, "name": sku.name}
 
     async def get_sku(self, tenant_id: str, sku_id: str) -> dict:
@@ -107,8 +107,12 @@ class SkuService(BaseService):
 
     async def delete_sku(self, tenant_id: str, sku_id: str) -> str:
         """逻辑删除"""
+        from app.services.product_access import has_inflight_work
+
+        if await has_inflight_work(self.session, tenant_id, sku_id):
+            raise HTTPException(409, "该商品仍有生成或审核任务，请等待任务结束后再删除。")
         await self.session.execute(
-            update(Sku).where(Sku.tenant_id == tenant_id, Sku.id == sku_id).values(is_deleted=1)
+            update(Sku).where(Sku.tenant_id == tenant_id, Sku.id == sku_id, Sku.is_deleted == 0).values(is_deleted=1)
         )
         await self.session.commit()
         return sku_id
@@ -118,7 +122,7 @@ class SkuService(BaseService):
         import json
         import re
         from app.prompt.templates import render_prompt_template
-        from app.clients.provider_factory import ProviderFactory
+        from app.clients.provider_factory import ProviderDiagnosticError, ProviderFactory
 
         # 1. 从 prompts/spec_extractor.md 独立加载与渲染提示词
         rendered_prompt = render_prompt_template("spec_extractor", description=description)
@@ -128,7 +132,9 @@ class SkuService(BaseService):
         messages = [{"role": "user", "content": rendered_prompt}]
 
         res = await llm.chat_completion(messages=messages, temperature=0.1)
-        content = res.get("content", "").strip()
+        content = res.get("content")
+        if not isinstance(content, str):
+            raise ProviderDiagnosticError("模型没有返回规格文本，请检查模型配置。")
 
         # 3. 提取与清洗 JSON 对象
         json_match = re.search(r"\{.*\}", content, re.DOTALL)
@@ -143,10 +149,9 @@ class SkuService(BaseService):
                     "is_mock": res.get("is_mock", 0),
                     "model": res.get("model", ""),
                 }
-        except Exception as e:
-            logger.warning(f"大模型提取规格参数 JSON 解析失败: {str(e)}, content: {content}")
-
-        return {"specs": {}, "is_mock": res.get("is_mock", 0), "model": res.get("model", "")}
+        except json.JSONDecodeError:
+            logger.warning("模型规格提取返回了无效的 JSON")
+        raise ProviderDiagnosticError("模型返回的规格格式无效，请重试或手动填写。")
 
     # ─── private helpers ───
 

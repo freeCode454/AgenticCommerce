@@ -3,16 +3,11 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    SecretStr,
-    StringConstraints,
-    field_validator,
-)
+from pydantic import StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.conf.config import settings
+from app.core.accounts import Credentials, Email, Request
 from app.core.deps import get_current_user_and_tenant, get_db, require_admin
 from app.services import workspace
 
@@ -24,29 +19,8 @@ Name = Annotated[str, StringConstraints(min_length=1, max_length=64, strip_white
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=32)]
 
 
-class Request(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-
-
-class Email(Request):
-    email: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=128,
-                                            pattern=r"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$")]
-
-
 class Invitation(Email):
     name: Name
-
-
-class Credentials(Email):
-    password: SecretStr
-
-    @field_validator("password")
-    @classmethod
-    def validate_password(cls, value: SecretStr) -> SecretStr:
-        raw = value.get_secret_value()
-        if len(raw.strip()) < 12 or len(raw.encode()) > 72:
-            raise ValueError("密码请使用至少 12 个字符，且不超过 72 字节")
-        return value
 
 
 class Registration(Credentials):

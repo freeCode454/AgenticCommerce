@@ -7,13 +7,14 @@ from datetime import timedelta
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_password_hash
 from app.models import OperationLog, Sku, Tenant, User
 from app.models.base import generate_uuid32, utc_now
+from app.models.tenant import PLATFORM_ID
 
 
 def record(db: AsyncSession, actor: dict, action: str, target: User | Sku, **details: Any) -> None:
@@ -40,9 +41,19 @@ async def commit_account(db: AsyncSession) -> None:
         raise HTTPException(409, "该邮箱已关联工作空间或已有邀请，请登录或联系管理员。") from None
 
 
+async def release_expired_invitation(db: AsyncSession, email: str) -> None:
+    """Only release expired, never activated invitations under the global email constraint."""
+    await db.execute(update(User).where(
+        func.lower(func.btrim(User.email)) == email, User.is_deleted == 0,
+        User.tenant_id != PLATFORM_ID, User.role == "operator", User.status == "invited",
+        User.invite_expires_at <= utc_now(),
+    ).values(is_deleted=1, invite_digest=None, invite_expires_at=None))
+
+
 async def create_company(db: AsyncSession, company: str, name: str, email: str, password: str) -> None:
     tenant_id, user_id = generate_uuid32(), generate_uuid32()
     password_hash = await asyncio.to_thread(get_password_hash, password)
+    await release_expired_invitation(db, email)
     db.add(Tenant(id=tenant_id, name=company))
     db.add(User(id=user_id, name=name, email=email, tenant_id=tenant_id, role="admin",
                 password=password_hash, created_by=user_id))
@@ -58,6 +69,7 @@ def issue_invitation(user: User) -> dict:
 
 async def invite(db: AsyncSession, actor: dict, email: str, name: str) -> dict:
     await lock_company(db, actor["tenant_id"])
+    await release_expired_invitation(db, email)
     member = User(id=generate_uuid32(), tenant_id=actor["tenant_id"], name=name, email=email,
                   role="operator", status="invited", password="", created_by=actor["user_id"])
     result = issue_invitation(member)
@@ -68,12 +80,18 @@ async def invite(db: AsyncSession, actor: dict, email: str, name: str) -> dict:
 
 
 async def activate(db: AsyncSession, email: str, code: str, password: str) -> None:
-    member = await db.scalar(select(User).join(Tenant, Tenant.id == User.tenant_id).where(
+    eligible = (
         func.lower(func.btrim(User.email)) == email, User.is_deleted == 0, User.status == "invited",
-        Tenant.is_deleted == 0, Tenant.status == "active",
+        User.role == "operator", User.tenant_id != PLATFORM_ID,
         User.invite_digest == hashlib.sha256(code.encode()).hexdigest(),
-        User.invite_expires_at > utc_now(),
-    ).with_for_update(of=User))
+    )
+    # Same lock order as member management. Recheck expiry and digest after locking.
+    company = await db.scalar(select(Tenant.id).join(User, Tenant.id == User.tenant_id).where(
+        *eligible, User.invite_expires_at > utc_now(), Tenant.is_deleted == 0, Tenant.status == "active",
+    ).with_for_update(of=Tenant, read=True))
+    member = await db.scalar(select(User).where(
+        *eligible, User.tenant_id == company, User.invite_expires_at > utc_now(),
+    ).with_for_update()) if company else None
     if member is None:
         raise HTTPException(400, "邮箱与邀请码不匹配，或邀请已失效。请联系企业管理员。")
     member.password = await asyncio.to_thread(get_password_hash, password)

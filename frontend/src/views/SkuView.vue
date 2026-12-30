@@ -7,7 +7,7 @@ import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import AssignProductDialog from '@/components/ui/AssignProductDialog.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
-import { errorMessage, safeUrl } from '@/utils/format'
+import { accountName, errorMessage, safeUrl } from '@/utils/format'
 import type { Sku, ApiResponse } from '@/types'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PageHeading from '@/components/ui/PageHeading.vue'
@@ -119,14 +119,21 @@ async function extract() {
       '/skus/extract-specs',
       { description: form.value.description },
     )
-    specs.value = Object.entries(response.data.data || {}).map(([key, value]) => ({
+    const extracted = Object.entries(response.data.data || {}).map(([key, value]) => ({
       key,
       value: String(value),
     }))
-    ui.notify(
-      specs.value.length ? '已提取规格，请核对后保存。' : '没有提取到明确规格，请手动填写。',
-      specs.value.length ? 'success' : 'info',
-    )
+    if (!extracted.length) {
+      ui.notify('没有提取到明确规格，已保留原有填写内容。', 'info')
+      return
+    }
+    const existing = new Map(specs.value.filter((row) => row.key.trim()).map((row) => [row.key.trim(), row]))
+    for (const row of extracted) {
+      const current = existing.get(row.key.trim())
+      if (!current) specs.value.push(row)
+      else if (!current.value.trim()) current.value = row.value
+    }
+    ui.notify('已补充提取结果，原有规格值已保留，请核对后保存。')
   } catch (cause) {
     formError.value = errorMessage(cause)
   } finally {
@@ -136,6 +143,10 @@ async function extract() {
 async function save() {
   if (busy.value || extracting.value) return
   formError.value = ''
+  if (!form.value.code.trim() || !form.value.name.trim()) {
+    formError.value = '请填写商品编码和名称，不能只填写空格。'
+    return
+  }
   const values: Record<string, string> = {}
   for (const row of specs.value) {
     const key = row.key.trim(),
@@ -267,8 +278,8 @@ function create(sku: Sku) {
             <span class="code-pill">{{ sku.code }}</span>
             <span v-if="compact" class="subtle">{{ sku.category || '未分类' }}</span>
             <div class="product-team">
-              <span class="owners" :title="sku.assignees?.map(m => m.name).join('、')">
-                负责人 · {{ sku.assignees?.map(m => m.name).join('、') || '待分配' }}
+              <span class="owners" :title="sku.assignees?.map(accountName).join('、')">
+                负责人 · {{ sku.assignees?.map(accountName).join('、') || '待分配' }}
               </span>
               <button v-if="user.userInfo?.role === 'admin'" class="text-button" :aria-label="'分配负责人 ' + sku.name" @click="assignment = sku">分配</button>
             </div>
@@ -390,6 +401,7 @@ function create(sku: Sku) {
         <textarea
           id="sku-description"
           v-model="form.description"
+          maxlength="1024"
           class="textarea"
           placeholder="描述材质、尺寸、功能和实际卖点。"
           :disabled="busy || extracting"

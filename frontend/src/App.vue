@@ -3,6 +3,7 @@ import { computed, ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { navigation } from '@/config/navigation'
+import { accountName } from '@/utils/format'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import BrandLogo from '@/components/ui/BrandLogo.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
@@ -29,11 +30,13 @@ function resize() {
   compact.value = window.innerWidth < 1024
   if (!compact.value) mobileOpen.value = false
 }
-const links = computed(() =>
-  navigation.filter((item) => !item.admin || user.userInfo?.role === 'admin'),
+const platform = computed(() => user.userInfo?.role === 'platform_admin')
+const links = computed(() => user.userInfo
+  ? navigation.filter((item) => !!item.platform === platform.value && (!item.admin || user.userInfo?.role === 'admin'))
+  : [],
 )
 const groups = computed(() =>
-  ['工作空间', '内容资产', '品牌与管理'].map((title) => ({
+  Array.from(new Set(links.value.map((item) => item.group))).map((title) => ({
     title,
     items: links.value.filter((item) => item.group === title && item.placement !== 'account'),
   })),
@@ -42,10 +45,15 @@ const accountLinks = computed(() => links.value.filter((item) => item.placement 
 const results = computed(() =>
   links.value.filter((item) => item.title.toLowerCase().includes(query.value.trim().toLowerCase())),
 )
-const initial = computed(() => user.userInfo?.name?.slice(0, 1) || 'A')
+const displayName = computed(() => accountName(user.userInfo) || '已登录用户')
+const initial = computed(() => displayName.value.slice(0, 1))
 const roleLabel = computed(() =>
+  platform.value ? '平台超级管理员' :
   user.userInfo?.role === 'admin' ? '企业管理员' : user.userInfo ? '成员' : '正在获取身份',
 )
+function retryIdentity() {
+  window.location.reload()
+}
 function closeAccount(restoreFocus = false) {
   const focusedInside = accountMenu.value?.contains(document.activeElement)
   accountMenu.value?.removeAttribute('open')
@@ -165,7 +173,7 @@ onUnmounted(() => {
       ref="sidebar"
       class="sidebar"
       :class="{ 'sidebar-open': mobileOpen }"
-      aria-label="工作空间导航"
+      :aria-label="platform ? '平台导航' : '工作空间导航'"
       :inert="compact && !mobileOpen"
     >
       <div class="brand-row">
@@ -229,16 +237,16 @@ onUnmounted(() => {
           </button>
           <span class="header-divider" />
           <details ref="accountMenu" class="account-menu" @focusout="accountFocusOut">
-            <summary aria-label="查看当前账号" :title="user.userInfo?.name">
+            <summary aria-label="查看当前账号" :title="displayName">
               <span class="mini-avatar">{{ initial }}</span>
               <span class="header-user">
-                <strong>{{ user.userInfo?.name || '已登录用户' }}</strong>
+                <strong>{{ displayName }}</strong>
                 <small>{{ roleLabel }}</small>
               </span>
               <AppIcon name="chevron-down" :size="14" />
             </summary>
             <div class="account-popover" role="group" aria-label="当前账号信息">
-              <strong>{{ user.userInfo?.name || '已登录用户' }}</strong>
+              <strong>{{ displayName }}</strong>
               <p>{{ user.userInfo?.email || '正在获取邮箱' }}</p>
               <p class="account-workspace">{{ user.userInfo?.tenant_name || '当前工作空间' }}</p>
               <RouterLink v-for="item in accountLinks" :key="item.path" :to="item.path" @click="closeAccount(true)">
@@ -257,9 +265,9 @@ onUnmounted(() => {
         <div v-if="user.identityError" class="notice notice-warning" role="alert">
           <AppIcon name="warning" />
           <span>无法获取当前身份：{{ user.identityError }}</span>
-          <button class="text-button" @click="user.fetchUser().catch(() => {})">重试</button>
+          <button class="text-button" @click="retryIdentity">重试</button>
         </div>
-        <RouterView />
+        <RouterView v-if="user.userInfo && !!route.meta.platform === platform" />
       </main>
     </div>
   </div>

@@ -371,9 +371,6 @@
   .field-help {
     overflow-wrap: anywhere;
   }
-  .settings-brand .asset-links {
-    gap: 8px;
-  }
   .dialog-footer .btn {
     white-space: normal;
   }

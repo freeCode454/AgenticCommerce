@@ -1,11 +1,8 @@
 # ==============================================================================
 # docker-compose.yml
 # 用途：生产 / 预发 / 完整容器化部署
-# 启动命令：docker-compose up -d --build
-# 停止命令：docker-compose down
+# 首次启用或升级先读 docs/20_容器部署检查.md。升级必须沿用原项目名和数据卷。
 # ==============================================================================
-
-version: "3.8"
 
 services:
   # ── PostgreSQL 16 + pgvector ──
@@ -15,14 +12,14 @@ services:
     restart: always
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-agentic_commerce}
       TZ: Asia/Shanghai
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d agentic_commerce"]
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -47,20 +44,16 @@ services:
 
   # ── MinIO 对象存储 ──
   minio:
-    image: minio/minio:latest
+    image: ${MINIO_IMAGE:?Pin the existing or approved MinIO image}
     container_name: agentic-minio
     restart: always
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY}
     volumes:
       - miniodata:/data
     command: server /data --console-address ":9001"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+    # 存储服务和素材桶由后端 /ready 检查，不依赖存储镜像中存在 curl。
     networks:
       - agentic-net
 
@@ -75,30 +68,42 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-agentic_commerce}
       REDIS_URL: redis://redis:6379/0
       MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY}
       MINIO_BUCKET: ${MINIO_BUCKET:-agentic-assets}
       AUTH_ENABLED: "true"
-      PROVIDER_ENCRYPTION_KEY: ${PROVIDER_ENCRYPTION_KEY:-}
+      DEBUG: "false"
+      SECRET_KEY: ${SECRET_KEY:?Set a dedicated JWT key}
+      PROVIDER_ENCRYPTION_KEY: ${PROVIDER_ENCRYPTION_KEY:?Set a dedicated provider encryption key}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:?Set TRUSTED_HOSTS as a JSON array including localhost}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS as a JSON array}
+      ALLOW_WORKSPACE_REGISTRATION: ${ALLOW_WORKSPACE_REGISTRATION:-false}
+      ENV_PROVIDER_TENANT_ID: ${ENV_PROVIDER_TENANT_ID:-}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      WANX_API_KEY: ${WANX_API_KEY:-}
       TASK_WORKER_ENABLED: ${TASK_WORKER_ENABLED:-true}
       TASK_WORKER_CONCURRENCY: ${TASK_WORKER_CONCURRENCY:-2}
       VIDEO_POLL_SECONDS: ${VIDEO_POLL_SECONDS:-15}
       DASHSCOPE_VIDEO_API_BASE: ${DASHSCOPE_VIDEO_API_BASE:-https://dashscope.aliyuncs.com/api/v1}
       ALLOW_MOCK_ASSETS: "false"
       APP_ENV: prod
-    ports:
-      - "8002:8002"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/ready', timeout=5).close()"]
+      interval: 15s
+      timeout: 7s
+      retries: 6
+      start_period: 20s
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
     networks:
       - agentic-net
 
@@ -109,10 +114,6 @@ services:
       dockerfile: Dockerfile
     container_name: agentic-frontend
     restart: always
-    ports:
-      - "5173:80"
-    depends_on:
-      - backend
     networks:
       - agentic-net
 
@@ -122,14 +123,14 @@ services:
     container_name: agentic-nginx
     restart: always
     ports:
-      - "80:80"
-      - "443:443"
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:80"
     volumes:
       - ./conf/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./data/static:/usr/share/nginx/html/static:ro
     depends_on:
-      - backend
-      - frontend
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
     networks:
       - agentic-net
 

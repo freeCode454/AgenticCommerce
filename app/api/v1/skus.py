@@ -3,9 +3,9 @@
 薄路由层: 仅负责参数解析、权限检查与 HTTP 响应映射
 """
 
-from typing import Optional, List, Dict, Any
+from typing import Annotated, Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_db, get_current_user_and_tenant, require_admin
 from app.services.workspace import change_assignees
@@ -14,19 +14,24 @@ from app.services.sku_service import SkuService
 
 router = APIRouter(prefix="/skus", tags=["商品SKU管理"])
 
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+ProductName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
+Description = Annotated[str, StringConstraints(max_length=1024)]
+
+
 class SkuCreateRequest(BaseModel):
-    code: str
-    name: str
-    category: str
+    code: ShortText
+    name: ProductName
+    category: ShortText
     specs: Dict[str, Any] = {}
-    description: Optional[str] = None
+    description: Optional[Description] = None
     images: List[str] = []
 
 class SkuUpdateRequest(BaseModel):
-    name: Optional[str] = None
-    category: Optional[str] = None
+    name: Optional[ProductName] = None
+    category: Optional[ShortText] = None
     specs: Optional[Dict[str, Any]] = None
-    description: Optional[str] = None
+    description: Optional[Description] = None
     images: Optional[List[str]] = None
 
 
@@ -71,7 +76,7 @@ async def create_sku(
 
 
 class SkuExtractSpecsRequest(BaseModel):
-    description: str
+    description: Description
 
 
 @router.post("/extract-specs")
@@ -134,7 +139,7 @@ async def update_sku(
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """更新商品 SKU 信息"""
-    await require_products(db, user_tenant, [sku_id])
+    await require_products(db, user_tenant, [sku_id], exclusive=True)
     svc = SkuService(db)
     try:
         result_id = await svc.update_sku(user_tenant["tenant_id"], sku_id, req.model_dump())
@@ -150,7 +155,7 @@ async def delete_sku(
     user_tenant: dict = Depends(get_current_user_and_tenant),
 ):
     """逻辑删除商品 SKU"""
-    await require_products(db, user_tenant, [sku_id])
+    await require_products(db, user_tenant, [sku_id], exclusive=True)
     svc = SkuService(db)
     result_id = await svc.delete_sku(user_tenant["tenant_id"], sku_id)
     return {"code": 200, "data": {"id": result_id}, "message": "删除成功"}

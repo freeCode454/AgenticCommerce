@@ -1,5 +1,12 @@
 import axios from 'axios'
 
+// The original demo account was called 系统管理员. Its authority ends at its own company.
+export function accountName(account?: { id?: string; user_id?: string; name: string } | null) {
+  if (account && (account.user_id || account.id) === 'usr_admin' && account.name === '系统管理员')
+    return '初始管理员'
+  return account?.name || ''
+}
+
 export function errorMessage(error: unknown, fallback = '请求未完成，请稍后重试'): string {
   if (axios.isAxiosError(error)) {
     if (error.response?.status === 403) return typeof error.response.data?.detail === 'string'

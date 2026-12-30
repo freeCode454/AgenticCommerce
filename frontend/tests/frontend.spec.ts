@@ -22,7 +22,7 @@ test('登录失败、密码切换、记住邮箱、登录返回原页及退出',
   }
   await page.goto('/assets?type=image')
   await expect(page).toHaveURL(/login\?redirect=/)
-  await page.getByLabel('工作邮箱').fill('qa@example.test')
+  await page.getByLabel('登录邮箱').fill('qa@example.test')
   await page.getByLabel('登录密码', { exact: true }).fill('test-password')
   await page.getByRole('button', { name: '显示密码' }).click()
   await expect(page.getByLabel('登录密码', { exact: true })).toHaveAttribute('type', 'text')
@@ -149,6 +149,32 @@ test('服务端筛选分页、筛选回到第一页与过期响应取消', async
   await expect(page.getByRole('heading', { name: 'current 1', exact: true })).toBeVisible()
   await page.waitForTimeout(1000)
   await expect(page.getByText('STALE RESPONSE')).toHaveCount(0)
+})
+
+test('AI 提取仅补充空缺，手动录入的规格始终保留', async ({ page }) => {
+  const h = await setup(page)
+  let step = 0
+  h.handler = async (route, path) => {
+    if (path !== '/skus/extract-specs') return false
+    await route.fulfill({ json: { code: 200, data: step++ ? { 材质: '铝', 重量: '80g', 颜色: '蓝' } : {} } })
+    return true
+  }
+  await page.goto('/skus?new=1')
+  const form = page.getByRole('dialog', { name: '录入新商品' })
+  await form.getByLabel('商品描述').fill('蓝色，80g')
+  await form.getByRole('button', { name: '添加类目空白字段' }).click()
+  await form.getByLabel('规格数值 1').fill('钢')
+  for (let i = 0; i < 2; i++) {
+    await form.getByRole('button', { name: 'AI 提取规格' }).click()
+    const dialog = page.getByRole('dialog', { name: '使用 AI 提取规格' })
+    await expect(dialog).toContainText('可能产生费用')
+    await dialog.getByRole('button', { name: '提取规格', exact: true }).click()
+    await expect(form.getByLabel('规格数值 1')).toBeEnabled()
+    await expect(form.getByLabel('规格数值 1')).toHaveValue('钢')
+  }
+  await expect(form.getByLabel('规格数值 2')).toHaveValue('80g')
+  await expect(form.getByLabel('规格数值 4')).toHaveValue('蓝')
+  expect(h.writes).toHaveLength(2)
 })
 
 test('商品不预填规格，创建任务限制配置、防重复提交并进入工作台', async ({ page }) => {
