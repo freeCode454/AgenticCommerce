@@ -19,6 +19,7 @@ from app.agent.recorder import record_node_execution
 from app.agent.state import AgentState
 from app.clients.provider_factory import ProviderDiagnosticError
 from app.clients.wan_video import RemoteVideoPending, VideoProviderError
+from app.core.node_logs import starting_input
 from app.core.task_execution import ExecutionSupersededError, active_execution
 from app.services.workflow_checkpoint import checkpoint_node, frozen_provider_scope
 
@@ -53,6 +54,7 @@ def observed_node(name, function):
         await checkpoint_node(name, state)
         await record_node_execution(
             task_id=state["task_id"], tenant_id=state["tenant_id"], node_name=name, status="running",
+            input_data=starting_input(name, state),
         )
         try:
             if state.get("resume_node"):

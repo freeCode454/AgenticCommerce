@@ -773,6 +773,11 @@ async def test_durable_worker_runs_full_stub_workflow_and_persists_current_outpu
         assert len([node for node in nodes if node["status"] == "running"]) == 7
         assert len([node for node in nodes if node["status"] == "success"]) == 6
         assert sum(node["cost"] for node in nodes) == pytest.approx(0.009)
+        starts = {r["node_name"]: r["input_data"] for r in nodes if r["status"] == "running"}
+        assert starts["orchestrator"]["sku_id"] == ctx.sku_a
+        assert starts["video_generator"]["prompt"] == plan["video_storyboard"]
+        assert starts["quality_reviewer"]["copywriting"] == draft
+        assert nodes[-1]["input_data"]["messages"][0]["role"] == "system"
     images.generate_images.assert_awaited()
     video.submit_video.assert_awaited_once()
     video.query_video.assert_awaited_once()

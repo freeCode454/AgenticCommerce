@@ -102,7 +102,8 @@ async def video_generator_node(state: AgentState) -> dict:
         elapsed_ms=elapsed_ms,
         cost=cost,
         progress=85,
-        input_data={"prompt": video_prompt, "ref_image": bool(ref_image_url)},
+        input_data={"prompt": video_prompt, "ref_image": bool(ref_image_url), "duration": 5, "aspect_ratio": "16:9"},
+        model=vid_res.get("model"),
         output_data=video_info,
         provider_job_id=vid_res.get("provider_job_id"),
     )

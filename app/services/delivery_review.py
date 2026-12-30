@@ -14,6 +14,7 @@ from app.models.compliance import ComplianceReport
 from app.models.sku import Sku
 from app.models.task import Task
 from app.models.task_node_run import TaskNodeRun
+from app.core.node_logs import log_value, model_metadata
 from app.services.compliance_service import ComplianceService
 from app.services.delivery_content import (
     complete_media, current_media, latest_copy, latest_report, report_data, report_status,
@@ -121,6 +122,8 @@ async def review_copy(
                 "suggestions": ["请先确认费用和状态，再决定是否重新审核"],
             }, {}, False
 
+        review_model = model_metadata("copy_review", tenant_id, usage.get("model"))
+
     task = await lock_task(db, tenant_id, task_id)
     report = (await db.execute(select(ComplianceReport).where(
         ComplianceReport.tenant_id == tenant_id, ComplianceReport.task_id == task_id,
@@ -147,7 +150,9 @@ async def review_copy(
         elapsed_ms=int((time.monotonic() - start) * 1000),
         prompt_tokens=usage.get("prompt_tokens", 0), completion_tokens=usage.get("completion_tokens", 0),
         cost=usage.get("cost", 0.0), created_by=user_id,
-        output_data={"report_id": report.id, "status": report.status},
+        prompt_record=log_value(review_model),
+        input_data=log_value({"product_facts": facts, "copywriting": draft.model_dump()}),
+        output_data=log_value({**result, "report_id": report.id, "status": report.status}),
     ))
     await db.commit()
     return report_data(report)

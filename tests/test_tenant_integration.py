@@ -363,6 +363,8 @@ async def test_copy_only_review_reuses_media_and_discards_superseded_result(prov
         TaskNodeRun.tenant_id == tenant_id, TaskNodeRun.task_id == task_id,
     )))
     assert len(costs) == 1 and costs[0].node_name == "copy_review" and costs[0].cost == 0.001
+    assert costs[0].input_data["copywriting"]["title"] == ("Original copy" if legacy_error else "Edited title")
+    assert costs[0].output_data["score"] == 98
 
 
 @pytest_asyncio.fixture

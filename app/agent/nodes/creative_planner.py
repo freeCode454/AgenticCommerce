@@ -115,6 +115,7 @@ async def creative_planner_node(state: AgentState) -> dict[str, Any]:
                 completion_tokens=response.get("completion_tokens", 0),
                 cost=response.get("cost", 0.0),
                 input_data=snapshot,
+                model=response.get("model"),
                 output_data={
                     "error_code": error.code
                     if isinstance(error, GenerationOutputError)
@@ -142,6 +143,7 @@ async def creative_planner_node(state: AgentState) -> dict[str, Any]:
         cost=response.get("cost", 0.0),
         progress=40,
         input_data=snapshot,
+        model=response.get("model"),
         output_data=creative_plan,
     )
     return {

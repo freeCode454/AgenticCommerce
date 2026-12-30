@@ -21,6 +21,7 @@ from app.models.task import Task
 from app.models.task_execution import TaskExecution
 from app.models.task_node_run import TaskNodeRun
 from app.core.provider_context import ProviderSnapshot
+from app.core.node_logs import log_value
 from app.services.base import BaseService
 from app.services.task_queue import (
     TaskConflictError,
@@ -185,7 +186,7 @@ class TaskService(BaseService):
         query = (
             select(TaskNodeRun)
             .where(TaskNodeRun.task_id == task_id, TaskNodeRun.tenant_id == tenant_id, TaskNodeRun.is_deleted == 0, TaskNodeRun.execution_id == task.execution_id)
-            .order_by(TaskNodeRun.create_time.asc())
+            .order_by(TaskNodeRun.create_time.asc(), TaskNodeRun.id.asc())
         )
         result = await self.session.execute(query)
         return [
@@ -194,7 +195,11 @@ class TaskService(BaseService):
                 "execution_id": r.execution_id,
                 "elapsed_ms": r.elapsed_ms, "prompt_tokens": r.prompt_tokens,
                 "completion_tokens": r.completion_tokens, "cost": r.cost,
-                "input_data": r.input_data, "output_data": r.output_data,
+                "input_data": log_value(r.input_data), "output_data": log_value(r.output_data),
+                "model_info": log_value({
+                    key: value for key, value in (r.prompt_record or {}).items()
+                    if key in {"model", "service"} and isinstance(value, str)
+                }) if isinstance(r.prompt_record, dict) else {},
                 "create_time": r.create_time.isoformat() if r.create_time else None,
             }
             for r in result.scalars().all()

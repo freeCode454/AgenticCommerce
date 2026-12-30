@@ -99,9 +99,11 @@ onBeforeUnmount(() => {
     >
       <header class="dialog-heading">
         <div>
+          <slot name="eyebrow" />
           <h2 :id="titleId">{{ title }}</h2>
           <p v-if="description" :id="titleId + '-help'">{{ description }}</p>
         </div>
+        <slot name="heading-actions" />
         <button
           type="button"
           class="icon-button"
@@ -112,6 +114,7 @@ onBeforeUnmount(() => {
           <AppIcon name="close" />
         </button>
       </header>
+      <slot name="toolbar" />
       <div class="dialog-body"><slot /></div>
       <footer v-if="$slots.footer" class="dialog-footer">
         <slot name="footer" />

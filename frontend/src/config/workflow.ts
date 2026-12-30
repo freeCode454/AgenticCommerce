@@ -1,11 +1,11 @@
 export const steps = [
-  { key: 'orchestrator', name: '任务准备' },
-  { key: 'requirement_analyzer', name: '需求分析' },
-  { key: 'creative_planner', name: '文案创作' },
-  { key: 'visual_designer', name: '视觉设计' },
-  { key: 'image_generator', name: '图片生成' },
-  { key: 'video_generator', name: '视频生成' },
-  { key: 'quality_reviewer', name: '质量审核' },
+  { key: 'orchestrator', name: '任务准备', icon: 'layers', description: '读取商品资料，确认目标平台、语言和生成设置。' },
+  { key: 'requirement_analyzer', name: '需求分析', icon: 'search', description: '结合商品资料和品牌知识，分析受众、卖点与关键词。' },
+  { key: 'creative_planner', name: '文案创作', icon: 'file', description: '根据商品事实和需求分析，撰写标题、卖点、描述与关键词。' },
+  { key: 'visual_designer', name: '视觉设计', icon: 'spark', description: '为主图、场景图、细节图与视频准备提示词和分镜。' },
+  { key: 'image_generator', name: '图片生成', icon: 'image', description: '根据视觉方案生成商品主图、场景图和细节图。' },
+  { key: 'video_generator', name: '视频生成', icon: 'video', description: '根据分镜和参考图提交视频生成请求，并查询生成结果。' },
+  { key: 'quality_reviewer', name: '质量审核', icon: 'shield', description: '核对文案与商品事实、合规要求和素材完整性。' },
 ]
 
 export function stageName(key?: string) {

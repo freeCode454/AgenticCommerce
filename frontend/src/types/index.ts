@@ -136,6 +136,7 @@ export interface Report {
   create_time?: string
 }
 export interface NodeRun {
+  model_info?: { service?: string; model?: string }
   execution_id?: string
   id?: string
   node_name: string

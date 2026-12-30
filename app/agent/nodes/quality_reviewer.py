@@ -166,7 +166,8 @@ async def quality_reviewer_node(state: AgentState) -> dict:
         completion_tokens=llm_res.get("completion_tokens", 0),
         cost=llm_res.get("cost", 0.0),
         progress=100 if is_passed else 90,
-        input_data={"retry_count": retry_count},
+        input_data={"retry_count": retry_count, "messages": messages},
+        model=llm_res.get("model"),
         output_data=current_report,
     )
 

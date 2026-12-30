@@ -10,6 +10,7 @@ from app.models.task import Task
 from app.api.v1.ws import ws_manager
 from sqlalchemy import select, update
 from app.core.task_execution import fence_execution
+from app.core.node_logs import log_value, model_metadata
 
 logger = logging.getLogger("agent_recorder")
 
@@ -26,8 +27,10 @@ async def record_node_execution(
     output_data: Optional[Dict[str, Any]] = None,
     progress: int = 0,
     provider_job_id: Optional[str] = None,
-):
+    model: Optional[str] = None,
+) -> None:
     """持久化保存节点运行快照，并向前端工作台广播实时进度"""
+    output_data = log_value(output_data or {})
     payload = {
         "node_name": node_name,
         "status": status,
@@ -61,9 +64,9 @@ async def record_node_execution(
                     prompt_tokens=prompt_tokens,
                     completion_tokens=completion_tokens,
                     cost=cost,
-                    input_data=input_data or {},
+                    input_data=log_value(input_data or {}),
                     output_data=output_data or {},
-                    prompt_record={},
+                    prompt_record=log_value(model_metadata(node_name, tenant_id, model)),
                 )
                 session.add(node_run)
 

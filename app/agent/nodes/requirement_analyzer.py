@@ -82,7 +82,11 @@ async def requirement_analyzer_node(state: AgentState) -> dict:
         completion_tokens=llm_res.get("completion_tokens", 0),
         cost=llm_res.get("cost", 0.0),
         progress=25,
-        input_data={"sku_name": sku_data.get("name"), "has_rag": bool(rag_context)},
+        input_data={
+            "sku_name": sku_data.get("name"), "has_rag": bool(rag_context), "messages": messages,
+            **({"embedding_model": embedding_model, "search_query": search_query} if has_knowledge else {}),
+        },
+        model=llm_res.get("model"),
         output_data=requirement_report,
     )
 

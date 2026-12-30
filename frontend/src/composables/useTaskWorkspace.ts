@@ -28,11 +28,6 @@ export function useTaskWorkspace(taskId: Ref<string>) {
     epoch = 0,
     disposed = false,
     attempts = 0
-  const latest = computed(() => {
-    const map: Record<string, NodeRun> = {}
-    for (const node of nodes.value) map[node.node_name] = node
-    return map
-  })
   async function refresh() {
     if (!taskId.value || disposed) return
     const id = taskId.value,
@@ -51,7 +46,8 @@ export function useTaskWorkspace(taskId: Ref<string>) {
       ])
       if (disposed || request !== sequence) return
       detail.value = task.data.data
-      nodes.value = node.data.data.items
+      const execution = detail.value.task.execution_id
+      nodes.value = node.data.data.items.filter((row) => !execution || !row.execution_id || row.execution_id === execution)
       error.value = ''
     } catch (cause) {
       if (!disposed && request === sequence) {
@@ -182,7 +178,6 @@ export function useTaskWorkspace(taskId: Ref<string>) {
   return {
     detail,
     nodes,
-    latest,
     loading,
     refreshing,
     error,

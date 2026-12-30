@@ -7,7 +7,7 @@ import { useTaskWorkspace } from '@/composables/useTaskWorkspace'
 import { createSubmissionKey } from '@/utils/submissionKey'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
-import { dateText, errorMessage, fullCopy, moneyText, outputText } from '@/utils/format'
+import { dateText, errorMessage, fullCopy } from '@/utils/format'
 import type { ApiResponse, Asset } from '@/types'
 import { assetKind } from '@/utils/assetKind'
 import AssetPreviewDialog from '@/components/ui/AssetPreviewDialog.vue'
@@ -15,7 +15,8 @@ import PageHeading from '@/components/ui/PageHeading.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PageState from '@/components/ui/PageState.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
-import AppDialog from '@/components/ui/AppDialog.vue'
+import NodeDetail from '@/components/workbench/NodeDetail.vue'
+import { elapsedText, displayStatus, effectiveRecord, nodeAttempts, remoteStatuses, statusText, videoDuration } from '@/utils/nodeTrace'
 import MediaPreview from '@/components/ui/MediaPreview.vue'
 import ReviewResult from '@/components/ui/ReviewResult.vue'
 import DeliveryReviewActions from '@/components/ui/DeliveryReviewActions.vue'
@@ -25,7 +26,6 @@ const route = useRoute(),
 const {
   detail,
   nodes,
-  latest: latestByNode,
   loading,
   refreshing,
   error,
@@ -65,60 +65,28 @@ function switchTab(event: KeyboardEvent) {
     next.click()
   }
 }
-const remoteStatuses: Record<string, string> = {
-  submitting: '正在提交',
-  submitted: '已提交',
-  pending: '排队中',
-  running: '生成中',
-  succeeded: '已生成',
-  failed: '生成失败',
-  canceled: '已取消',
-  unknown: '已过期或不可查询',
-  submission_unknown: '提交结果待核实',
-}
-const history = computed(() =>
-  nodes.value
-    .filter((node) => node.node_name === selected.value
-      || (selected.value === 'quality_reviewer' && node.node_name === 'copy_review'))
-    .slice()
-    .reverse(),
-)
-function elapsedText(value?: number) {
-  if (value == null) return '未记录'
-  if (value < 1000) return value + ' 毫秒'
-  // Round once before splitting units so 59.99 seconds carries into the next minute.
-  const tenths = Math.round(value / 100)
-  const minutes = Math.floor(tenths / 600)
-  const seconds = (tenths % 600) / 10
-  if (!minutes) return seconds + ' 秒'
-  return seconds ? `${minutes} 分 ${seconds} 秒` : `${minutes} 分钟`
-}
-function previewImage(asset: Asset) {
+function previewAsset(asset: Asset) {
   preview.value = { ...asset, sku_name: detail.value?.task.sku_name || asset.sku_name }
 }
-const selectedName = computed(
-  () => steps.find((step) => step.key === selected.value)?.name || '节点详情',
-)
 const imageAssets = computed(
     () => detail.value?.assets.filter((asset) => asset.type === 'image') || [],
   ),
   videoAssets = computed(() => detail.value?.assets.filter((asset) => asset.type === 'video') || [])
 const reviewReport = computed(() => detail.value?.compliance_report)
-const latest = computed(() => {
-  const records = latestByNode.value
-  const copyReview = records.copy_review
-  const report = reviewReport.value
-  const output = copyReview?.output_data
-  if (report && copyReview && output && typeof output === 'object' && 'report_id' in output
-    && report.id === output.report_id
-    && ['passed', 'rejected', 'review_error'].includes(report.status || '')) {
-    return { ...records, quality_reviewer: copyReview }
-  }
-  return records
+const stages = computed(() => steps.map((step) => {
+  const attempts = nodeAttempts(nodes.value, step.key, reviewReport.value)
+  const events = attempts[0]?.events || []
+  const record = effectiveRecord(events)
+  const duration = videoDuration(events) || (record?.elapsed_ms != null ? elapsedText(record.elapsed_ms) : '')
+  const status = detail.value ? displayStatus(record, step.key, detail.value) : 'pending'
+  const descriptor = status === 'failed' ? '查看失败原因' : statusText[status] || status
+  return { ...step, status, descriptor, duration, count: attempts.length }
+}))
+const completed = computed(() => stages.value.filter((step) => step.status === 'success').length)
+watch(taskId, () => {
+  drawer.value = false
+  selected.value = ''
 })
-const completed = computed(
-  () => steps.filter((step) => latest.value[step.key]?.status === 'success').length,
-)
 const canRecoverReview = computed(() =>
   detail.value?.task.status === 'failed' && reviewReport.value?.status === 'review_error'
     && detail.value.review_media_complete,
@@ -302,33 +270,36 @@ function openNode(key: string) {
         <aside class="node-list">
           <h2>创作流程 <span>{{ completed }} / {{ steps.length }} 已完成</span></h2>
           <button
-            v-for="(step, index) in steps"
+            v-for="(step, index) in stages"
             :key="step.key"
             class="node-button"
+            type="button"
+            aria-haspopup="dialog"
+            :aria-expanded="drawer && step.key === selected"
+            :title="'查看' + step.name + '的执行日志、输入与输出'"
             :class="{
-              'node-current': running && step.key === detail.task.current_node,
-              'node-complete': latest[step.key]?.status === 'success',
-              'node-failed': latest[step.key]?.status === 'failed',
+              'node-current': step.status === 'running',
+              'node-complete': step.status === 'success',
+              'node-failed': step.status === 'failed',
             }"
             @click="openNode(step.key)"
           >
             <span>
-              <AppIcon v-if="latest[step.key]?.status === 'success'" name="check" :size="15" />
-              <AppIcon v-else-if="latest[step.key]?.status === 'failed'" name="close" :size="15" />
+              <AppIcon v-if="step.status === 'success'" name="check" :size="15" />
+              <AppIcon v-else-if="step.status === 'failed'" name="close" :size="15" />
+              <AppIcon v-else-if="step.status === 'running'" name="clock" :size="15" />
               <template v-else>{{ index + 1 }}</template>
             </span>
             <span>
-              <strong>{{ step.name }}</strong>
-              <small v-if="running && step.key === detail.task.current_node">正在执行</small>
-              <small v-else-if="latest[step.key]">
-                {{ latest[step.key].status === 'failed' ? '查看失败原因' : '查看记录' }}
-                <template v-if="latest[step.key].elapsed_ms != null">
-                  · {{ elapsedText(latest[step.key].elapsed_ms) }}
+              <strong>{{ step.name }}<span v-if="step.count > 1" class="stage-count">{{ step.count }} 条</span></strong>
+              <small>
+                {{ step.descriptor }}
+                <template v-if="step.status === 'success' && step.duration">
+                  · {{ step.duration }}
                 </template>
               </small>
-              <small v-else>暂无执行记录</small>
             </span>
-            <AppIcon name="chevron-right" :size="14" />
+            <AppIcon name="chevron-right" :size="15" />
           </button>
         </aside>
         <section class="panel">
@@ -398,7 +369,7 @@ function openNode(key: string) {
                     <MediaPreview :src="asset.url" :alt="detail.task.sku_name || '生成图片'" />
                   </div>
                   <div class="media-card-body">
-                    <button class="text-button" @click="previewImage(asset)">
+                    <button class="text-button" @click="previewAsset(asset)">
                       {{ assetKind(asset) }}<AppIcon name="external" :size="15" />
                     </button>
                     <span v-if="asset.is_mock" class="status-badge status-warning">模拟素材</span>
@@ -456,60 +427,24 @@ function openNode(key: string) {
     </template>
   </PageState>
   <AssetPreviewDialog v-if="preview" :selected="preview" @close="preview = null" />
-  <AppDialog
-    v-model="drawer"
-    :title="selectedName"
-    description="以下为真实记录的执行结果，最新记录在前。"
-    drawer
-  >
-    <PageState
-      :empty="!history.length"
-      title="暂无执行记录"
-      description="节点完成或报告错误后，记录会显示在这里。"
-    >
-      <article v-for="(record, index) in history" :key="record.id || index" class="card spaced">
-        <div class="row between wrap">
-          <StatusBadge :status="record.status" />
-          <span class="subtle">{{ dateText(record.create_time) }}</span>
-        </div>
-        <dl class="details-list spaced">
-          <div>
-            <dt>执行耗时</dt>
-            <dd>{{ elapsedText(record.elapsed_ms) }}</dd>
-          </div>
-          <div>
-            <dt>输入 / 输出 Tokens</dt>
-            <dd>
-              {{ record.prompt_tokens ?? '未记录' }} /
-              {{ record.completion_tokens ?? '未记录' }}
-            </dd>
-          </div>
-          <div>
-            <dt>预估费用</dt>
-            <dd>{{ record.cost == null ? '未记录' : moneyText(record.cost) + ' USD' }}</dd>
-          </div>
-        </dl>
-        <div v-if="record.status === 'failed'" class="notice notice-danger spaced">
-          <span>
-            节点返回的失败信息：
-            <span class="prose">
-              {{ outputText(record.output_data) || '当前记录没有提供具体原因。' }}
-            </span>
-          </span>
-        </div>
-        <details class="details-toggle">
-          <summary>查看输入与输出快照</summary>
-          <h3 class="spaced">输入</h3>
-          <pre class="detail-json">{{ outputText(record.input_data) }}</pre>
-          <h3>输出</h3>
-          <pre class="detail-json">{{ outputText(record.output_data) }}</pre>
-        </details>
-      </article>
-    </PageState>
-  </AppDialog>
+  <NodeDetail v-if="detail" v-model="drawer" v-model:selected="selected"
+    :detail="detail" :nodes="nodes" :refreshing="refreshing" :error="error" @refresh="refresh" @preview="previewAsset" />
 </template>
 
 <style scoped>
+.node-button:hover, .node-button[aria-expanded=true] { background: var(--primary-light); }
+.node-button:hover > .app-icon { color: var(--primary-hover); }
+.node-button strong { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.stage-count { font-size: 12px; font-weight: 500; color: var(--primary-hover); }
+@media (prefers-reduced-motion: no-preference) {
+  .node-button > .app-icon { transition: transform 150ms; }
+  .node-button:hover > .app-icon { transform: translateX(2px); }
+}
+@media (max-width: 767px) {
+  .node-button { min-height: 72px; align-items: flex-start; }
+  .node-button strong { gap: 3px; }
+  .node-button small { overflow-wrap: anywhere; }
+}
 .remote-video {
   padding: 15px 22px;
   min-width: 0;

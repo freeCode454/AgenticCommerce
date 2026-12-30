@@ -97,7 +97,7 @@ async def image_generator_node(state: AgentState) -> dict:
         elapsed_ms=elapsed_ms,
         cost=total_cost,
         progress=70,
-        input_data={"sub_types": [s[0] for s in sub_types]},
+        input_data={"sub_types": [s[0] for s in sub_types], "size": "1024*1024", "n": 1},
         output_data={"image_count": len(generated_assets), "assets": generated_assets},
     )
 

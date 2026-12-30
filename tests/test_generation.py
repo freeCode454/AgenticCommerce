@@ -85,6 +85,9 @@ async def test_requirement_analysis_calls_embedding_only_for_searchable_knowledg
     })
     repo.has_searchable_chunks.assert_awaited_once_with("tenant-a", "offline-vector-model")
     assert result["requirement_report"]["rag_source_count"] == int(has_knowledge)
+    snapshot = requirement_analyzer.record_node_execution.await_args.kwargs["input_data"]
+    assert snapshot["messages"] == client.chat_completion.await_args.args[0]
+    assert ("search_query" in snapshot) == has_knowledge
     client.chat_completion.assert_awaited_once()
     if has_knowledge:
         client.get_embedding.assert_awaited_once_with("home Ceramic mug")
