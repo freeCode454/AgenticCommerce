@@ -63,14 +63,17 @@ def response(data: dict, **extra) -> dict:
     }
 
 
-@pytest.mark.parametrize("has_knowledge", [False, True])
-async def test_requirement_analysis_calls_embedding_only_for_searchable_knowledge(monkeypatch, has_knowledge):
+@pytest.mark.parametrize(("has_knowledge", "content"), [
+    (False, None), (True, None), (True, "   "), (True, "Verified brand guidance"),
+])
+async def test_requirement_analysis_calls_embedding_only_for_searchable_knowledge(monkeypatch, has_knowledge, content):
     client = Mock(embedding_model="offline-vector-model")
     client.get_embedding = AsyncMock(return_value=[0.01] * 1024)
     client.chat_completion = AsyncMock(return_value={"content": "Audience analysis"})
     repo = Mock()
     repo.has_searchable_chunks = AsyncMock(return_value=has_knowledge)
-    repo.search_vectors = AsyncMock(return_value=[SimpleNamespace(content="Verified brand guidance")])
+    chunk = SimpleNamespace(content=content, chunk_index=2, metadata_json={"name": "Mug guide", "extra": "unused"})
+    repo.search_vectors = AsyncMock(return_value=[chunk] if content is not None else [])
 
     @asynccontextmanager
     async def session():
@@ -84,18 +87,37 @@ async def test_requirement_analysis_calls_embedding_only_for_searchable_knowledg
         "tenant_id": "tenant-a", "sku_data": {"name": "Ceramic mug", "category": "home"},
     })
     repo.has_searchable_chunks.assert_awaited_once_with("tenant-a", "offline-vector-model")
-    assert result["requirement_report"]["rag_source_count"] == int(has_knowledge)
+    report = result["requirement_report"]
+    supplied = bool(content and content.strip())
+    assert report["rag_source_count"] == int(supplied)
+    assert report["rag_sources"] == ([{"name": "Mug guide", "chunk_index": 2}] if supplied else [])
+    assert report["rag_status"] == ("searched" if has_knowledge else "no_searchable_chunks")
     snapshot = requirement_analyzer.record_node_execution.await_args.kwargs["input_data"]
     assert snapshot["messages"] == client.chat_completion.await_args.args[0]
+    assert snapshot["has_rag"] is supplied
+    system, user = snapshot["messages"]
+    data = json.loads(user["content"])
+    assert data["product_facts"]["name"] == "Ceramic mug"
+    assert data["product_facts"]["description"] is None
+    assert data["knowledge"] == ([{"name": "Mug guide", "chunk_index": 2, "content": content}] if supplied else [])
+    assert ("本次没有提供企业知识片段" in system["content"]) is not supplied
+    assert "遵循海外主流电商平台合规标准" not in user["content"]
     assert ("search_query" in snapshot) == has_knowledge
     client.chat_completion.assert_awaited_once()
     if has_knowledge:
         client.get_embedding.assert_awaited_once_with("home Ceramic mug")
         assert repo.search_vectors.await_args.kwargs["tenant_id"] == "tenant-a"
-        assert "Verified brand guidance" in client.chat_completion.await_args.args[0][-1]["content"]
     else:
         client.get_embedding.assert_not_awaited()
         repo.search_vectors.assert_not_awaited()
+
+
+async def test_requirement_analysis_does_not_generate_a_fallback_product(monkeypatch):
+    client = Mock()
+    monkeypatch.setattr(requirement_analyzer.ProviderFactory, "get_llm_client", client)
+    with pytest.raises(GenerationOutputError, match="商品资料不足"):
+        await requirement_analyzer.requirement_analyzer_node({"tenant_id": "tenant-a", "sku_data": {}})
+    client.assert_not_called()
 
 
 @pytest.mark.parametrize("fenced", [False, True])

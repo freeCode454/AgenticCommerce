@@ -2,14 +2,21 @@
 import { computed } from 'vue'
 import { displayValue, fieldName, fields, isObject, present } from '@/utils/nodeTrace'
 import AnalysisReport from './AnalysisReport.vue'
+import type { reportSources } from '@/utils/analysisReport'
 
-const props = withDefaults(defineProps<{ value: unknown; field?: string; depth?: number }>(), {
+const props = withDefaults(defineProps<{
+  value: unknown
+  field?: string
+  depth?: number
+  linkedEvidence?: (text: string) => ReturnType<typeof reportSources>
+}>(), {
   field: '', depth: 0,
 })
 const entries = computed(() => Object.entries(fields(props.value)))
 function label(item: unknown, index: number) {
   if (isObject(item) && props.field === 'messages') return displayValue(item.role, 'role')
   if (isObject(item) && props.field === 'assets') return displayValue(item.sub_type, 'sub_type')
+  if (isObject(item) && props.field === 'knowledge' && typeof item.name === 'string') return item.name
   return '第 ' + (index + 1) + ' 项'
 }
 function groupContent(item: unknown) {
@@ -18,6 +25,14 @@ function groupContent(item: unknown) {
 }
 function compact(value: unknown) {
   return (!isObject(value) && !Array.isArray(value) && String(value).length < 55) || !present(value)
+}
+function fieldLabel(key: string) {
+  if (props.field === 'specs') return key
+  if (props.field === 'knowledge') {
+    if (key === 'name') return '文档名称'
+    if (key === 'content') return '片段内容'
+  }
+  return fieldName(key)
 }
 </script>
 
@@ -32,7 +47,8 @@ function compact(value: unknown) {
     <div v-else-if="value.some(v => isObject(v) || Array.isArray(v))" class="trace-groups">
       <details v-for="(item, index) in value" :key="index" :open="field === 'messages' ? fields(item).role === 'user' : index === 0">
         <summary>{{ label(item, index) }}</summary>
-        <TraceValue :value="groupContent(item)" :depth="depth + 1" />
+        <TraceValue :value="groupContent(item)" :field="field === 'knowledge' ? 'knowledge' : ''"
+          :depth="depth + 1" :linked-evidence="linkedEvidence" />
       </details>
     </div>
     <ol v-else class="trace-list">
@@ -43,15 +59,15 @@ function compact(value: unknown) {
     <template v-for="[key, item] in entries" :key="key">
       <details v-if="['analysis_text', 'requirement_analysis'].includes(key) && typeof item === 'string' && item.trim()">
         <summary>{{ fieldName(key) }}</summary>
-        <AnalysisReport :source="item" />
+        <AnalysisReport :source="item" :evidence="linkedEvidence?.(item)" />
       </details>
       <details v-else-if="['output_schema', 'raw_content', 'prompt_plan'].includes(key)">
         <summary>{{ fieldName(key) }}</summary>
         <pre class="trace-text">{{ typeof item === 'string' ? item : JSON.stringify(item, null, 2) }}</pre>
       </details>
       <div v-else class="trace-pair" :class="{ compact: compact(item) }">
-        <div class="trace-label">{{ field === 'specs' ? key : fieldName(key) }}</div>
-        <TraceValue :value="item" :field="key" :depth="depth + 1" />
+        <div class="trace-label">{{ fieldLabel(key) }}</div>
+        <TraceValue :value="item" :field="key" :depth="depth + 1" :linked-evidence="linkedEvidence" />
       </div>
     </template>
   </div>

@@ -66,6 +66,9 @@ function trap(event: KeyboardEvent) {
   }
 }
 function outside(event: MouseEvent) {
+  // Keyboard activation of a child control can produce a click at (0, 0).
+  // Only a pointer click on the dialog backdrop should be checked against its bounds.
+  if (event.target !== dialog.value || event.detail === 0) return
   const rect = dialog.value?.getBoundingClientRect()
   if (
     rect &&

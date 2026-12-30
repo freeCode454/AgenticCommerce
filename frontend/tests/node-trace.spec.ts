@@ -243,6 +243,7 @@ test('需求报告分层阅读、复制纯文本，原始记录及后续节点�
   await expect(report).not.toContainText('**')
   await drawer.getByRole('button', { name: '复制报告' }).click()
   await expect(drawer).toContainText('已复制')
+  expect(copied).toContain('已向模型提供 3 条企业知识片段')
   expect(copied).toContain('• 出行需求：\n  • 体积：放进背包')
   expect(copied).toContain('1. 100W charger\n2. fast charger')
   expect(copied).not.toMatch(/\*\*|#|rag_source_count/)
@@ -255,6 +256,7 @@ test('需求报告分层阅读、复制纯文本，原始记录及后续节点�
   await tab('输入').click()
   await drawer.locator('summary').filter({ hasText: '需求分析' }).click()
   await expect(report.locator('ul ul strong')).toHaveText(['体积', '重量'])
+  await expect(report).toContainText('已向模型提供 3 条企业知识片段')
   expect(h.writes).toHaveLength(0)
 })
 
@@ -275,9 +277,107 @@ test('需求报告中的标签、外链和图片不执行，表格与长文本�
   await expect(report.locator('img,a,script')).toHaveCount(0)
   await expect(report).toContainText('<img src=')
   await expect(report.locator('th')).toHaveCount(4)
+  await expect(report.locator('.report-contents')).toHaveCount(0)
+  await expect(report).toContainText('没有记录知识库使用情况')
   for (const width of [1440, 1024, 390, 360]) {
     await page.setViewportSize({ width, height: 820 })
     await noOverflow(page)
     expect(await drawer.locator('.dialog-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
   }
+})
+
+test('长报告章节跳转、回到开头和关闭目录均留在当前抽屉，嵌套输入也可定位', async ({ page }) => {
+  const source = [
+    '# 商品分析', '## 客群画像 (Target Audience)', '适用于办公。'.repeat(220),
+    '## 核心卖点 (Selling Points)', '### 充电接口 (USB-C)', '轻巧便携。'.repeat(220),
+    '## 英文 SEO 关键词 (English Keywords)', '100W charger '.repeat(250),
+  ].join('\n\n')
+  const { drawer, node, tab, h } = await workspace(page, [
+    { id: 'analysis', node_name: 'requirement_analyzer', status: 'success',
+      output_data: { analysis_text: source, rag_status: 'no_searchable_chunks', rag_source_count: 0 } },
+    { id: 'plan', node_name: 'creative_planner', status: 'success', input_data: { requirement_analysis: source } },
+    { id: 'late', node_name: 'requirement_analyzer', status: 'success',
+      output_data: { analysis_text: source, rag_status: 'searched', rag_source_count: 2 } },
+  ])
+  await node(1).click()
+  await drawer.getByLabel('选择执行记录').selectOption('analysis')
+  await expect(drawer.locator('.trace-summary')).toContainText('没有可检索的企业知识')
+  await tab('输出').click()
+  const report = drawer.getByRole('article')
+  const menu = report.getByText('章节目录', { exact: true })
+  const nav = report.getByRole('navigation', { name: '报告章节' })
+  const target = report.getByRole('heading', { name: /英文 SEO 关键词/ })
+  await menu.press('Enter')
+  await expect(nav.getByRole('button', { name: '客群画像', exact: true })).toBeVisible()
+  await expect(nav.getByRole('button', { name: '充电接口 (USB-C)' })).toBeVisible()
+  await nav.getByRole('button').first().press('Escape')
+  await expect(menu).toBeFocused()
+  await expect(nav).toBeHidden()
+  await menu.click()
+  await report.getByRole('heading', { name: '商品分析' }).click({ position: { x: 10, y: 10 } })
+  await expect(nav).toBeHidden()
+  await expect(drawer).toBeVisible()
+  for (const width of [1440, 1024, 390, 360]) {
+    await page.setViewportSize({ width, height: 800 })
+    await menu.click()
+    await nav.getByRole('button', { name: '英文 SEO 关键词' }).click()
+    await expect(target).toBeFocused()
+    await expect(target).toBeInViewport()
+    await expect(menu).toBeInViewport()
+    await expect(nav).toBeHidden()
+    expect(await target.evaluate(el => el.getBoundingClientRect().top >=
+      el.closest('article')!.querySelector('.report-tools')!.getBoundingClientRect().bottom)).toBeTruthy()
+    await menu.click()
+    await nav.getByRole('button', { name: '回到报告开头' }).click()
+    await expect(report.getByRole('heading', { name: '商品分析' })).toBeInViewport()
+    await noOverflow(page)
+  }
+  await drawer.getByRole('button', { name: '下一个节点' }).click()
+  await tab('输入').click()
+  await drawer.locator('summary').filter({ hasText: '需求分析' }).click()
+  await expect(report).toContainText('没有可检索的企业知识')
+  await expect(report).not.toContainText('已向模型提供 2 条')
+  await menu.click()
+  await nav.getByRole('button', { name: '英文 SEO 关键词' }).click()
+  await expect(target).toBeFocused()
+  await expect(target).toBeInViewport()
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.mouse.click(80, 500)
+  await expect(drawer).toBeHidden()
+  expect(h.writes).toHaveLength(0)
+})
+
+test('报告按实际检索结果显示来源，区分没有命中、缺失旧数据与片段命中', async ({ page }) => {
+  const analysis = { node_name: 'requirement_analyzer', status: 'success' }
+  const source = '# 需求分析\n\n面向通勤人群。'
+  const name = '充电器规范<img onerror="bad">' + 'A'.repeat(100)
+  const { node, drawer, tab, h } = await workspace(page, [
+    { ...analysis, id: 'missing', output_data: { analysis_text: source } },
+    { ...analysis, id: 'empty', output_data: { analysis_text: source, rag_status: 'searched', rag_source_count: 0 } },
+    { ...analysis, id: 'hits', output_data: {
+      analysis_text: source, rag_status: 'searched', rag_source_count: 1, rag_sources: [{ name, chunk_index: 2 }],
+    }, input_data: { messages: [{ role: 'user', content: JSON.stringify({
+      knowledge: [{ name: '充电指南', chunk_index: 2, content: '以实测功率为准' }],
+    }) }] } },
+  ])
+  await page.setViewportSize({ width: 360, height: 800 })
+  await node(1).click()
+  await tab('输出').click()
+  const report = drawer.getByRole('article')
+  const history = drawer.getByLabel('选择执行记录')
+  await expect(report).toContainText('已向模型提供 1 条企业知识片段')
+  await report.getByText('查看来源').click()
+  await expect(report.locator('li')).toHaveText(name + ' · 片段 2')
+  await expect(report.locator('img')).toHaveCount(0)
+  expect(await drawer.locator('.dialog-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
+  await tab('输入').click()
+  await expect(drawer).toContainText('文档名称')
+  await expect(drawer).toContainText('以实测功率为准')
+  await tab('输出').click()
+  await history.selectOption('empty')
+  await expect(report).toContainText('未匹配到相关片段')
+  await expect(report).not.toContainText(name)
+  await history.selectOption('missing')
+  await expect(report).toContainText('没有记录知识库使用情况')
+  expect(h.writes).toHaveLength(0)
 })

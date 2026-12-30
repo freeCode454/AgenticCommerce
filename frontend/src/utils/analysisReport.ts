@@ -1,5 +1,46 @@
 import { lexer, type Token, type Tokens } from 'marked'
 
+export function bilingualHeading(text: string) {
+  // Shorten only translated titles. Technical qualifiers such as "(USB-C)" stay visible.
+  return /^(.+[\u4e00-\u9fff].*?)\s*[(（]([A-Za-z][^()（）]*\s+[^()（）]+)[)）]$/.exec(text)
+}
+
+export function reportChapters(tokens: Token[]) {
+  const headings = tokens.flatMap((token, index) => {
+    if (token.type !== 'heading') return []
+    const title = analysisText(token.tokens ?? []).trim()
+    const label = bilingualHeading(title)?.[1] ?? title
+    return title ? [{ index, depth: token.depth as number, title, label }] : []
+  })
+  // Skip a single leading document title. Several H1s are chapters in their own right.
+  if (headings[0]?.index === 0 && headings[0].depth === 1 && headings.slice(1).every(h => h.depth > 1)) {
+    headings.shift()
+  }
+  return headings
+}
+
+export function reportSources(data: Record<string, unknown>) {
+  const count = data.rag_source_count
+  const sources: string[] = []
+  if (data.rag_status === 'no_searchable_chunks') {
+    return { note: '本次没有可检索的企业知识。报告中提及的品牌规范需另行核实。', sources }
+  }
+  if (count === 0) {
+    return { note: data.rag_status === 'searched' ? '已检索企业知识库，未匹配到相关片段。' : '本次分析未使用企业知识片段。', sources }
+  }
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1) {
+    return { note: '这份报告没有记录知识库使用情况。', sources }
+  }
+  if (Array.isArray(data.rag_sources)) {
+    for (const item of data.rag_sources.slice(0, count)) {
+      if (!item || typeof item.name !== 'string' || !item.name.trim()) continue
+      const index = item.chunk_index
+      sources.push(item.name + (Number.isSafeInteger(index) && index >= 0 ? ' · 片段 ' + index : ''))
+    }
+  }
+  return { note: '已向模型提供 ' + count + ' 条企业知识片段。', sources }
+}
+
 // Only use the lexer. The report is model output, so never compile it into HTML.
 export function analysisTokens(value: string): Token[] {
   const source = value.trim()

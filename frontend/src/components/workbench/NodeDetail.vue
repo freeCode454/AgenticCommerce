@@ -15,7 +15,7 @@ import MediaPreview from '@/components/ui/MediaPreview.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import TraceValue from './TraceValue.vue'
 import AnalysisReport from './AnalysisReport.vue'
-import { analysisText, analysisTokens } from '@/utils/analysisReport'
+import { analysisText, analysisTokens, reportSources } from '@/utils/analysisReport'
 
 const props = defineProps<{
   modelValue: boolean
@@ -58,9 +58,25 @@ const analysis = computed(() => {
 })
 const reportText = computed(() => analysisText(analysisTokens(analysis.value)).trim().replace(/\n{3,}/g, '\n\n'))
 const showingReport = computed(() => tab.value === 'output' && !!analysis.value)
+const evidence = computed(() => reportSources(payload.value))
+const priorAnalysis = computed(() => {
+  // A later retry may produce a different analysis. Only match snapshots that
+  // precede the current attempt and have the same text and execution.
+  const start = props.nodes.indexOf(events.value[0])
+  if (start < 0) return []
+  return props.nodes.slice(0, start).reverse()
+    .filter(row => row.node_name === 'requirement_analyzer' && row.status === 'success'
+      && row.execution_id === events.value[0].execution_id)
+    .map(row => fields(row.output_data))
+})
+function linkedEvidence(text: string) {
+  return reportSources(priorAnalysis.value.find(data =>
+    typeof data.analysis_text === 'string' && data.analysis_text.trim() === text.trim()) ?? {})
+}
 const reportInfo = computed(() => {
   const info = { ...payload.value }
   delete info.analysis_text
+  delete info.rag_sources
   return info
 })
 const provider = computed(() => modelText(events.value, result.value))
@@ -115,7 +131,8 @@ const summary = computed(() => {
   if (!present(data) || result.value?.status !== 'success') return ''
   switch (step.value.key) {
     case 'orchestrator': return [data.sku_name, data.sku_code].filter(Boolean).join(' · ')
-    case 'requirement_analyzer': return reportText.value.slice(0, 240)
+    case 'requirement_analyzer': return analysis.value
+      ? [reportText.value.split('\n')[0].slice(0, 72), evidence.value.note].join(' · ') : ''
     case 'creative_planner': return typeof data.title === 'string' ? data.title : ''
     case 'visual_designer': return typeof fields(data.prompts).main_image === 'string'
       ? '主图 · ' + fields(data.prompts).main_image : ''
@@ -176,7 +193,10 @@ function keys(event: KeyboardEvent) {
 async function copy() {
   const version = ++copyVersion
   try {
-    await navigator.clipboard.writeText(showingReport.value ? reportText.value : outputText(currentValue.value))
+    const value = showingReport.value
+      ? [evidence.value.note, ...evidence.value.sources, '', reportText.value].join('\n')
+      : outputText(currentValue.value)
+    await navigator.clipboard.writeText(value)
     if (copyVersion === version) copyState.value = '已复制'
   } catch {
     if (copyVersion === version) copyState.value = '请选中文字手动复制'
@@ -210,8 +230,8 @@ async function copy() {
         <span>{{ error }} 正在显示上次获取的记录。</span>
         <button class="text-button" :disabled="refreshing" @click="emit('refresh')">重试</button>
       </div>
-      <div class="trace-meta" :class="{ 'report-meta': showingReport }">
-        <div class="trace-status" aria-live="polite">
+      <div v-if="!showingReport || attempts.length > 1" class="trace-meta">
+        <div v-if="!showingReport" class="trace-status" aria-live="polite">
           <StatusBadge :status="status" :label="statusText[status] || status" />
           <span v-if="events.length">{{ events.length }} 条事件</span>
         </div>
@@ -221,11 +241,7 @@ async function copy() {
             {{ item.name }} · {{ statusText[item.events.at(-1)?.status || ''] || '未知' }}{{ i === 0 ? '（当前）' : '' }}
           </option>
         </select>
-        <button v-if="showingReport" type="button" class="text-button" @click="copy">
-          <AppIcon :name="copyState === '已复制' ? 'check' : 'copy'" :size="16" />
-          <span aria-live="polite">{{ copyState || '复制报告' }}</span>
-        </button>
-        <button v-else-if="attempts.length <= 1" class="icon-button" aria-label="刷新节点记录" title="刷新节点记录" :disabled="refreshing"
+        <button v-else class="icon-button" aria-label="刷新节点记录" title="刷新节点记录" :disabled="refreshing"
           @click="emit('refresh')"><AppIcon name="refresh" :size="17" /></button>
       </div>
       <div :key="step.key + '-' + tab + '-' + active?.id" class="trace-content">
@@ -293,7 +309,20 @@ async function copy() {
             <pre class="trace-raw">{{ outputText(raw) }}</pre>
           </template>
           <template v-else-if="showingReport">
-            <AnalysisReport :source="analysis" />
+            <AnalysisReport :source="analysis" :evidence="evidence">
+              <template #status>
+                <div class="trace-status report-status" aria-live="polite">
+                  <StatusBadge :status="status" :label="statusText[status] || status" />
+                  <span>{{ events.length }} 条事件</span>
+                </div>
+              </template>
+              <template #actions>
+                <button type="button" class="text-button report-copy" @click="copy">
+                  <AppIcon :name="copyState === '已复制' ? 'check' : 'copy'" :size="16" />
+                  <span aria-live="polite">{{ copyState || '复制报告' }}</span>
+                </button>
+              </template>
+            </AnalysisReport>
             <details v-if="present(reportInfo)" class="report-info">
               <summary>查看分析参数</summary>
               <TraceValue :value="reportInfo" />
@@ -310,7 +339,7 @@ async function copy() {
                 <AppIcon name="external" :size="14" />
               </button>
             </div>
-            <TraceValue :value="currentValue" />
+            <TraceValue :value="currentValue" :linked-evidence="tab === 'input' ? linkedEvidence : undefined" />
           </template>
         </template>
       </div>
@@ -336,8 +365,8 @@ async function copy() {
 .trace-panel { min-width: 0; overflow-wrap: anywhere; }
 .trace-meta, .trace-actions, .trace-line, .trace-warning { justify-content: space-between; flex-wrap: wrap; }
 .trace-meta { margin-bottom: 16px; min-height: 38px; }
-.report-meta { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
-.report-meta .text-button { min-height: 38px; padding-inline: 6px; }
+.report-status { margin-right: auto; }
+.report-copy { min-height: 38px; padding-inline: 6px; }
 .trace-meta .select { width: auto; max-width: 100%; font-size: 13px; }
 .trace-status { font-size: 13px; color: var(--text-muted); gap: 12px; }
 .trace-content { min-width: 0; }
@@ -409,8 +438,8 @@ async function copy() {
   .trace-stats div:nth-child(2) { grid-column: 1/-1; grid-row: 2; }
   .trace-line { align-items: flex-start; flex-direction: column; }
   .trace-actions button { min-height: 44px; }
-  .report-meta .text-button { min-height: 44px; }
-  .report-meta .select { order: 1; }
+  .report-copy { min-height: 44px; padding-inline: 2px; }
+  .report-status > span:last-child { display: none; }
   .trace-raw { padding: 12px; white-space: pre-wrap; font-size: 12px; }
 }
 </style>

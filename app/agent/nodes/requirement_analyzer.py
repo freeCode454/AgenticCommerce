@@ -3,12 +3,14 @@ RequirementAnalyzer Agent (需求分析智能体)
 功能：结合 RAG 向量知识库（品牌调性、合规词库），分析目标客群、提炼核心差异化卖点与 SEO 关键词
 """
 
+import json
 import time
 import logging
 from app.agent.state import AgentState
 from app.agent.recorder import record_node_execution
 from app.clients.postgres import AsyncSessionLocal
 from app.clients.provider_factory import ProviderFactory
+from app.core.generation import product_context
 from app.prompt.templates import load_prompt_template
 from app.repositories.knowledge_repo import KnowledgeRepository
 
@@ -18,7 +20,7 @@ async def requirement_analyzer_node(state: AgentState) -> dict:
     start_time = time.time()
     task_id = state.get("task_id")
     tenant_id = state.get("tenant_id") or "tenant_default"
-    sku_data = state.get("sku_data") or {}
+    sku_data = product_context(state.get("sku_data") or {})
 
     logger.info(f"需求分析智能体启动: sku={sku_data.get('name')}")
 
@@ -28,7 +30,7 @@ async def requirement_analyzer_node(state: AgentState) -> dict:
         has_knowledge = await KnowledgeRepository(session).has_searchable_chunks(tenant_id, embedding_model)
     chunks = []
     if has_knowledge:
-        search_query = f"{sku_data.get('category', '')} {sku_data.get('name', '')}"
+        search_query = f"{sku_data.get('category') or ''} {sku_data['name']}".strip()
         query_vector = await llm_client.get_embedding(search_query)
         async with AsyncSessionLocal() as session:
             repo = KnowledgeRepository(session)
@@ -39,23 +41,26 @@ async def requirement_analyzer_node(state: AgentState) -> dict:
                 threshold=0.6,
                 embedding_model=embedding_model,
             )
-    rag_context = "\n".join(chunk.content for chunk in chunks)
-    prompt_human = f"""
-请基于以下商品信息与品牌规范，进行出海电商需求深度分析：
-【商品名称】: {sku_data.get('name', '户外商品')}
-【所属类目】: {sku_data.get('category', '户外运动')}
-【规格参数】: {sku_data.get('specs', {})}
-【商品描述】: {sku_data.get('description', '')}
-
-【品牌与合规规范 (RAG 检索)】:
-{rag_context or '遵循海外主流电商平台合规标准，突出高品质与实用价值。'}
-
-请输出以下结构化分析：
-1. 目标受众画像（年龄、生活方式、核心痛点）
-2. 3大核心差异化卖点（结合规格）
-3. 核心 SEO 英文关键词（5-8个）
-"""
-    system_prompt = load_prompt_template("requirement_analyzer") or "你是一位拥有10年经验的跨境电商资深产品策划总监，擅长精准洞察海外消费者心理。"
+    # Track what the model actually received, not just the number of vector hits.
+    references = []
+    for chunk in chunks:
+        if not chunk.content or not chunk.content.strip():
+            continue
+        metadata = chunk.metadata_json if isinstance(chunk.metadata_json, dict) else {}
+        references.append({
+            "name": metadata.get("name") or "未命名文档",
+            "chunk_index": chunk.chunk_index,
+            "content": chunk.content,
+        })
+    prompt_human = json.dumps({
+        "product_facts": {key: sku_data[key] for key in ("name", "category", "specs", "description")},
+        "knowledge": references,
+    }, ensure_ascii=False)
+    system_prompt = load_prompt_template("requirement_analyzer") or (
+        "根据 product_facts 输出中文需求分析，包含受众、卖点、英文关键词和 Amazon 刊登建议。"
+    )
+    if not references:
+        system_prompt += "\n本次没有提供企业知识片段。禁止声称检索到或引用了品牌资料、平台规则或企业规范。"
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": prompt_human}
@@ -66,7 +71,8 @@ async def requirement_analyzer_node(state: AgentState) -> dict:
     elapsed_ms = int((time.time() - start_time) * 1000)
     requirement_report = {
         "analysis_text": llm_res.get("content", ""),
-        "rag_source_count": len(chunks),
+        "rag_source_count": len(references),
+        "rag_sources": [{"name": ref["name"], "chunk_index": ref["chunk_index"]} for ref in references],
         "rag_status": "searched" if has_knowledge else "no_searchable_chunks",
         "model_used": llm_res.get("model", "qwen-plus"),
         "cost": llm_res.get("cost", 0.0),
@@ -83,7 +89,7 @@ async def requirement_analyzer_node(state: AgentState) -> dict:
         cost=llm_res.get("cost", 0.0),
         progress=25,
         input_data={
-            "sku_name": sku_data.get("name"), "has_rag": bool(rag_context), "messages": messages,
+            "sku_name": sku_data.get("name"), "has_rag": bool(references), "messages": messages,
             **({"embedding_model": embedding_model, "search_query": search_query} if has_knowledge else {}),
         },
         model=llm_res.get("model"),
