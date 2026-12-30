@@ -14,6 +14,8 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import MediaPreview from '@/components/ui/MediaPreview.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import TraceValue from './TraceValue.vue'
+import AnalysisReport from './AnalysisReport.vue'
+import { analysisText, analysisTokens } from '@/utils/analysisReport'
 
 const props = defineProps<{
   modelValue: boolean
@@ -50,6 +52,17 @@ const status = computed(() => displayStatus(result.value, step.value.key, props.
 const input = computed(() => attemptInput(events.value))
 const output = computed(() => attemptOutput(result.value))
 const payload = computed(() => fields(output.value))
+const analysis = computed(() => {
+  const value = payload.value.analysis_text
+  return step.value.key === 'requirement_analyzer' && typeof value === 'string' ? value.trim() : ''
+})
+const reportText = computed(() => analysisText(analysisTokens(analysis.value)).trim().replace(/\n{3,}/g, '\n\n'))
+const showingReport = computed(() => tab.value === 'output' && !!analysis.value)
+const reportInfo = computed(() => {
+  const info = { ...payload.value }
+  delete info.analysis_text
+  return info
+})
 const provider = computed(() => modelText(events.value, result.value))
 const signal = computed(() => props.detail.task.current_node === step.value.key)
 const failure = computed(() => {
@@ -102,7 +115,7 @@ const summary = computed(() => {
   if (!present(data) || result.value?.status !== 'success') return ''
   switch (step.value.key) {
     case 'orchestrator': return [data.sku_name, data.sku_code].filter(Boolean).join(' · ')
-    case 'requirement_analyzer': return typeof data.analysis_text === 'string' ? data.analysis_text : ''
+    case 'requirement_analyzer': return reportText.value.slice(0, 240)
     case 'creative_planner': return typeof data.title === 'string' ? data.title : ''
     case 'visual_designer': return typeof fields(data.prompts).main_image === 'string'
       ? '主图 · ' + fields(data.prompts).main_image : ''
@@ -163,7 +176,7 @@ function keys(event: KeyboardEvent) {
 async function copy() {
   const version = ++copyVersion
   try {
-    await navigator.clipboard.writeText(outputText(currentValue.value))
+    await navigator.clipboard.writeText(showingReport.value ? reportText.value : outputText(currentValue.value))
     if (copyVersion === version) copyState.value = '已复制'
   } catch {
     if (copyVersion === version) copyState.value = '请选中文字手动复制'
@@ -197,7 +210,7 @@ async function copy() {
         <span>{{ error }} 正在显示上次获取的记录。</span>
         <button class="text-button" :disabled="refreshing" @click="emit('refresh')">重试</button>
       </div>
-      <div class="trace-meta">
+      <div class="trace-meta" :class="{ 'report-meta': showingReport }">
         <div class="trace-status" aria-live="polite">
           <StatusBadge :status="status" :label="statusText[status] || status" />
           <span v-if="events.length">{{ events.length }} 条事件</span>
@@ -208,7 +221,11 @@ async function copy() {
             {{ item.name }} · {{ statusText[item.events.at(-1)?.status || ''] || '未知' }}{{ i === 0 ? '（当前）' : '' }}
           </option>
         </select>
-        <button v-else class="icon-button" aria-label="刷新节点记录" title="刷新节点记录" :disabled="refreshing"
+        <button v-if="showingReport" type="button" class="text-button" @click="copy">
+          <AppIcon :name="copyState === '已复制' ? 'check' : 'copy'" :size="16" />
+          <span aria-live="polite">{{ copyState || '复制报告' }}</span>
+        </button>
+        <button v-else-if="attempts.length <= 1" class="icon-button" aria-label="刷新节点记录" title="刷新节点记录" :disabled="refreshing"
           @click="emit('refresh')"><AppIcon name="refresh" :size="17" /></button>
       </div>
       <div :key="step.key + '-' + tab + '-' + active?.id" class="trace-content">
@@ -263,7 +280,7 @@ async function copy() {
           </ol>
         </template>
         <template v-else>
-          <div class="trace-actions">
+          <div v-if="!showingReport" class="trace-actions">
             <h3>{{ tab === 'raw' ? '原始记录 · JSON' : tab === 'input' ? '节点输入' : '节点输出' }}</h3>
             <button v-if="present(currentValue)" type="button" class="text-button" @click="copy">
               <AppIcon :name="copyState === '已复制' ? 'check' : 'copy'" :size="16" />
@@ -274,6 +291,13 @@ async function copy() {
           <template v-else-if="tab === 'raw'">
             <p class="trace-caption">按时间排列的事件快照，敏感字段和链接参数已隐藏。</p>
             <pre class="trace-raw">{{ outputText(raw) }}</pre>
+          </template>
+          <template v-else-if="showingReport">
+            <AnalysisReport :source="analysis" />
+            <details v-if="present(reportInfo)" class="report-info">
+              <summary>查看分析参数</summary>
+              <TraceValue :value="reportInfo" />
+            </details>
           </template>
           <template v-else>
             <div v-if="tab === 'output' && media.length" class="trace-media">
@@ -312,6 +336,8 @@ async function copy() {
 .trace-panel { min-width: 0; overflow-wrap: anywhere; }
 .trace-meta, .trace-actions, .trace-line, .trace-warning { justify-content: space-between; flex-wrap: wrap; }
 .trace-meta { margin-bottom: 16px; min-height: 38px; }
+.report-meta { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.report-meta .text-button { min-height: 38px; padding-inline: 6px; }
 .trace-meta .select { width: auto; max-width: 100%; font-size: 13px; }
 .trace-status { font-size: 13px; color: var(--text-muted); gap: 12px; }
 .trace-content { min-width: 0; }
@@ -345,6 +371,8 @@ async function copy() {
 .trace-line time { font-variant-numeric: tabular-nums; }
 .trace-actions { margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .trace-actions button { min-height: 38px; padding-inline: 6px; }
+.report-info { margin-top: 24px; border-top: 1px solid var(--border); }
+.report-info summary { cursor: pointer; padding: 14px 0; color: var(--primary-hover); font-weight: 550; }
 .trace-media { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
 .trace-preview {
   display: flex; align-items: center; gap: 10px; flex: 1 1 155px; min-height: 50px;
@@ -381,6 +409,8 @@ async function copy() {
   .trace-stats div:nth-child(2) { grid-column: 1/-1; grid-row: 2; }
   .trace-line { align-items: flex-start; flex-direction: column; }
   .trace-actions button { min-height: 44px; }
+  .report-meta .text-button { min-height: 44px; }
+  .report-meta .select { order: 1; }
   .trace-raw { padding: 12px; white-space: pre-wrap; font-size: 12px; }
 }
 </style>

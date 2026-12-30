@@ -210,3 +210,74 @@ test('运行中保持当前标签，完成时自动显示结果，不混入另�
   await expect(drawer.getByLabel('选择执行记录')).toHaveCount(0)
   expect(h.writes).toHaveLength(0)
 })
+
+test('需求报告分层阅读、复制纯文本，原始记录及后续节点保留报告', async ({ page }) => {
+  const source = [
+    '# 充电器需求分析', '', '支持多设备办公。', '', '## 1. 受众画像 (Target Audience)', '',
+    '*   **核心人群**：商务人士', '*   **出行需求**：', '    *   **体积**：放进背包',
+    '    *   **重量**：轻巧', '', '### SEO 关键词', '', '1. **100W charger**', '2. fast charger',
+  ].join('\n')
+  let copied = ''
+  await page.exposeFunction('copyReport', (text: string) => { copied = text })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: (text: string) => (window as Window & { copyReport?: (s: string) => void }).copyReport?.(text),
+    } })
+  })
+  const { drawer, node, tab, h } = await workspace(page, [
+    { id: 'analysis', node_name: 'requirement_analyzer', status: 'success',
+      output_data: { analysis_text: source, rag_source_count: 3, cost: 0 } },
+    { id: 'copy', node_name: 'creative_planner', status: 'success', input_data: {
+      messages: [{ role: 'user', content: JSON.stringify({ context: { requirement_analysis: source } }) }],
+    } },
+  ])
+  await node(1).click()
+  await expect(drawer.locator('.trace-summary')).not.toContainText('**')
+  await drawer.locator('.trace-summary').click()
+  const report = drawer.getByRole('article')
+  await expect(report.getByRole('heading', { name: '充电器需求分析' })).toBeVisible()
+  await expect(report.getByRole('heading', { name: /受众画像/ })).toContainText('Target Audience')
+  await expect(report.locator('ul ul strong')).toHaveText(['体积', '重量'])
+  await expect(report.locator('ol li')).toHaveText(['100W charger', 'fast charger'])
+  await expect(report).not.toContainText('##')
+  await expect(report).not.toContainText('**')
+  await drawer.getByRole('button', { name: '复制报告' }).click()
+  await expect(drawer).toContainText('已复制')
+  expect(copied).toContain('• 出行需求：\n  • 体积：放进背包')
+  expect(copied).toContain('1. 100W charger\n2. fast charger')
+  expect(copied).not.toMatch(/\*\*|#|rag_source_count/)
+  await drawer.getByText('查看分析参数').click()
+  await expect(drawer.getByText('知识片段数量')).toBeVisible()
+  await tab('原始记录').click()
+  const raw = JSON.parse(await drawer.locator('.trace-raw').innerText())
+  expect(raw.events[0].output_data.analysis_text).toBe(source)
+  await drawer.getByRole('button', { name: '下一个节点' }).click()
+  await tab('输入').click()
+  await drawer.locator('summary').filter({ hasText: '需求分析' }).click()
+  await expect(report.locator('ul ul strong')).toHaveText(['体积', '重量'])
+  expect(h.writes).toHaveLength(0)
+})
+
+test('需求报告中的标签、外链和图片不执行，表格与长文本兼容手机', async ({ page }) => {
+  const source = [
+    '```markdown', '# 受众分析', '', '普通文字', '下一行', '',
+    '<img src="/qa-test-marker" onerror="alert(1)">', '',
+    '[外链](javascript:alert(1)) ![图片](/qa-test-marker)', '',
+    '| 场景 | 人群 | 规格 | 备注 |', '|---|---|---|---|', '| 出行 | 商务 | 轻巧 | ' + 'X'.repeat(500) + ' |', '```',
+  ].join('\n')
+  const { drawer, node, tab } = await workspace(page, [
+    { id: 'analysis', node_name: 'requirement_analyzer', status: 'success', output_data: { analysis_text: source } },
+  ])
+  await node(1).click()
+  await tab('输出').click()
+  const report = drawer.getByRole('article')
+  await expect(report.getByRole('heading', { name: '受众分析' })).toBeVisible()
+  await expect(report.locator('img,a,script')).toHaveCount(0)
+  await expect(report).toContainText('<img src=')
+  await expect(report.locator('th')).toHaveCount(4)
+  for (const width of [1440, 1024, 390, 360]) {
+    await page.setViewportSize({ width, height: 820 })
+    await noOverflow(page)
+    expect(await drawer.locator('.dialog-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
+  }
+})

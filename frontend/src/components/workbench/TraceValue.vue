@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { displayValue, fieldName, fields, isObject, present } from '@/utils/nodeTrace'
+import AnalysisReport from './AnalysisReport.vue'
 
 const props = withDefaults(defineProps<{ value: unknown; field?: string; depth?: number }>(), {
   field: '', depth: 0,
@@ -40,7 +41,11 @@ function compact(value: unknown) {
   </template>
   <div v-else-if="isObject(value)" class="trace-fields" :class="{ nested: depth }">
     <template v-for="[key, item] in entries" :key="key">
-      <details v-if="['output_schema', 'raw_content', 'prompt_plan'].includes(key)">
+      <details v-if="['analysis_text', 'requirement_analysis'].includes(key) && typeof item === 'string' && item.trim()">
+        <summary>{{ fieldName(key) }}</summary>
+        <AnalysisReport :source="item" />
+      </details>
+      <details v-else-if="['output_schema', 'raw_content', 'prompt_plan'].includes(key)">
         <summary>{{ fieldName(key) }}</summary>
         <pre class="trace-text">{{ typeof item === 'string' ? item : JSON.stringify(item, null, 2) }}</pre>
       </details>
