@@ -201,7 +201,7 @@ const names: Record<string, string> = {
   config: '任务配置', name: '商品名称', category: '商品类目', code: '商品编码', specs: '规格参数',
   title: '标题', bullets: '五点描述', description: '商品描述', keywords: '关键词', raw_content: '模型原文',
   model_llm: '文案模型类型', model_image: '图片模型类型', model_video: '视频模型类型',
-  max_retries: '重试上限', platform: '目标平台', language: '内容语言', media_type: '生成内容',
+  max_retries: '重试上限', platform: '目标平台', target_platform: '目标平台', requested_ratio: '请求宽高比', language: '内容语言', media_type: '生成内容',
   system_prompt_loaded: '已加载系统提示词', status: '状态', analysis_text: '需求分析报告',
   has_rag: '已提供知识片段', rag_source_count: '知识片段数量', rag_status: '知识库检索',
   knowledge: '企业知识片段', rag_sources: '文档来源', chunk_index: '片段序号',
@@ -224,7 +224,7 @@ const names: Record<string, string> = {
 }
 const values: Record<string, string> = {
   main: '主图', scene: '场景图', detail: '细节图', product_showcase: '商品展示视频',
-  en: '英文', amazon: 'Amazon', both: '图片和视频', video: '视频', image: '图片',
+  en: '英文', amazon: 'Amazon', shopify: 'Shopify', tiktok: 'TikTok Shop', both: '图片和视频', video: '视频', image: '图片',
   initialized: '已初始化', no_searchable_chunks: '暂无可检索知识', searched: '已检索',
   passed: '已通过', rejected: '未通过', review_error: '审核异常', outdated: '已过期',
   not_reported: '厂商未提供费用', system: '系统提示词', user: '用户输入', assistant: '模型回复',
@@ -240,7 +240,7 @@ export function displayValue(value: unknown, key: string): string {
   if (['is_mock', 'passed'].includes(key) && (value === 0 || value === 1)) return value ? '是' : '否'
   if (key === 'expires_at') return timestamp(String(value), true)
   if (key === 'target_agents') return steps.find((step) => step.key === value)?.name || String(value)
-  if (['status', 'role', 'sub_type', 'sub_types', 'type', 'platform', 'language', 'media_type', 'rag_status',
+  if (['status', 'role', 'sub_type', 'sub_types', 'type', 'platform', 'target_platform', 'language', 'media_type', 'rag_status',
     'billing_status'].includes(key) && typeof value === 'string' && Object.hasOwn(values, value)) return values[value]
   return String(value)
 }

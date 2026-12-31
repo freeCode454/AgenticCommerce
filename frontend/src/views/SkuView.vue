@@ -7,7 +7,7 @@ import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import AssignProductDialog from '@/components/ui/AssignProductDialog.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
-import { accountName, errorMessage, safeUrl } from '@/utils/format'
+import { accountName, errorMessage, safeUrl, platformText } from '@/utils/format'
 import type { Sku, ApiResponse } from '@/types'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PageHeading from '@/components/ui/PageHeading.vue'
@@ -60,6 +60,9 @@ watch([query, category, mine], ([term, type, own], [, previousType, previousOwn]
   else debounce = setTimeout(apply, 300)
 })
 onUnmounted(() => clearTimeout(debounce))
+function selections(sku: Sku) {
+  return Object.entries(sku.selected_tasks || (sku.selected_task_id ? { amazon: sku.selected_task_id } : {}))
+}
 function open(sku?: Sku) {
   editing.value = sku || null
   form.value = {
@@ -189,18 +192,19 @@ async function save() {
         showForm.value = false
         return
       }
-      if (sku.selected_task_id && !await ui.confirm(
+      if (selections(sku).length && !await ui.confirm(
         '更新商品并取消采用',
-        '商品资料将发生变化，团队当前版本标记会一并移除。旧内容和审核记录都会保留。',
+        '商品资料将发生变化，' + selections(sku).map(([key]) => platformText(key)).join('、') +
+          ' 的团队版本标记会一并移除。旧内容和审核记录都会保留。',
         '确认更新',
       )) return
       await client.put(`/skus/${sku.id}`, {
         ...payload,
-        clear_selection_version: sku.selected_task_id ? sku.selection_version : undefined,
+        clear_selection_version: selections(sku).length ? sku.selection_version : undefined,
       })
     } else await client.post('/skus', { ...payload, code: form.value.code.trim() })
     showForm.value = false
-    ui.notify(sku?.selected_task_id ? '商品资料已更新，已取消采用旧版本' : sku ? '商品资料已更新' : '商品资料已保存')
+    ui.notify(sku && selections(sku).length ? '商品资料已更新，已取消采用旧版本' : sku ? '商品资料已更新' : '商品资料已保存')
     await list.reload(!editing.value)
   } catch (cause) {
     formError.value = errorMessage(cause, '保存失败，请检查商品编码。')
@@ -302,7 +306,11 @@ function create(sku: Sku) {
               <button v-if="user.userInfo?.role === 'admin'" class="text-button" :aria-label="'分配负责人 ' + sku.name" @click="assignment = sku">分配</button>
             </div>
             <div v-if="sku.latest_task" class="product-team">
-              <RouterLink v-if="sku.selected_task_id" class="text-button" :to="'/workbench/' + sku.selected_task_id">团队当前版本 <AppIcon name="arrow-right" :size="15" /></RouterLink>
+              <div v-if="selections(sku).length" class="channel-choices">
+                <span>已采用</span>
+                <RouterLink v-for="[key, id] in selections(sku)" :key="key" class="text-button"
+                  :aria-label="platformText(key) + ' 团队当前版本'" :to="'/workbench/' + id">{{ platformText(key) }}</RouterLink>
+              </div>
               <RouterLink v-else class="text-button" :to="'/workbench/' + sku.latest_task.id">最近任务 <StatusBadge :status="sku.latest_task.status" /></RouterLink>
               <RouterLink v-if="sku.latest_task.total > 1" class="text-button" :to="{ path: '/tasks', query: { sku_id: sku.id } }">全部 {{ sku.latest_task.total }} 次</RouterLink>
             </div>
@@ -504,6 +512,7 @@ function create(sku: Sku) {
   />
 </template>
 <style scoped>
+.channel-choices { display: flex; gap: 0 9px; flex-wrap: wrap; align-items: center; }
 .product-team { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; width: 100%; font-size: 13px; color: var(--text-muted); }
 .owners { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .product-team .text-button { font-size: 13px; min-height: 30px; }

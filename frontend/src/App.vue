@@ -166,12 +166,16 @@ onUnmounted(() => {
     <button
       v-if="mobileOpen"
       class="sidebar-overlay"
+      tabindex="-1"
       aria-label="关闭导航"
       @click="mobileOpen = false"
     />
     <aside
+      id="workspace-links"
       ref="sidebar"
       class="sidebar"
+      :role="compact ? 'dialog' : undefined"
+      :aria-modal="mobileOpen || undefined"
       :class="{ 'sidebar-open': mobileOpen }"
       :aria-label="platform ? '平台导航' : '工作空间导航'"
       :inert="compact && !mobileOpen"
@@ -209,6 +213,8 @@ onUnmounted(() => {
         <div class="breadcrumb">
           <button
             class="icon-button mobile-menu"
+            aria-haspopup="dialog"
+            aria-controls="workspace-links"
             aria-label="打开导航"
             :aria-expanded="mobileOpen"
             @click="mobileOpen = true"

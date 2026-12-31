@@ -5,7 +5,7 @@ import client from '@/api/client'
 import { useCollection } from '@/composables/useCollection'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
-import { dateText, errorMessage, fullCopy } from '@/utils/format'
+import { dateText, errorMessage, fullCopy, platformText } from '@/utils/format'
 import type { ApiResponse, CopyContent } from '@/types'
 import PageHeading from '@/components/ui/PageHeading.vue'
 import PageState from '@/components/ui/PageState.vue'
@@ -111,7 +111,7 @@ watch(open, (value) => {
 <template>
   <PageHeading
     title="文案内容"
-    description="编辑或复制 Amazon 英文文案，修改后需要重新审核。"
+    description="编辑或复制各平台的英文文案，修改后需要重新审核。"
   >
     <RouterLink v-if="list.params.task_id" class="text-button" to="/copies">
       查看全部文案
@@ -143,7 +143,7 @@ watch(open, (value) => {
         <p class="prose">{{ copy.description || '暂无商品描述' }}</p>
         <div class="copy-card-footer">
           <span class="text-muted text-sm">
-            {{ copy.bullets?.length || 0 }} 条卖点 · {{ copy.language || '未标注语言' }}
+            <template v-if="copy.platform">{{ platformText(copy.platform) }} · </template>{{ copy.bullets?.length || 0 }} 条卖点 · {{ copy.language || '未标注语言' }}
           </span>
           <div class="row wrap">
             <button class="btn btn-secondary btn-sm" @click="ui.copy(fullCopy(copy))">

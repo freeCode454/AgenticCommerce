@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.task_config import RevisionRequest, TaskConfig
+from app.core.channels import channel
 from app.core.generation import CopyDraft, VisualPlan
 from app.core.provider_context import ProviderKind
 from app.models import Asset, ComplianceReport, Copy, ProviderJob, Sku, Task, TaskExecution
@@ -129,6 +130,7 @@ def revision_options(
         "source_version": request_hash(
             {
                 "source": task.id,
+                "platform": channel(task.config),
                 "execution": execution.id,
                 "round": task.retry_count,
                 "copy": copy_fields(copy),
@@ -207,7 +209,7 @@ async def create_revision(
             raise TaskConflictError("原提示词与调整要求合计过长，请缩短调整要求。")
     kinds = revision_kinds(target)
     providers = await check_generation_models(db, tenant_id, user_id, kinds=kinds)
-    config = TaskConfig(max_retries=0).model_dump()
+    config = TaskConfig(max_retries=0, platform=channel(source.config)).model_dump()
     config["revision"] = {"source_task_id": task_id, "source_execution_id": execution.id, "target": target}
     task = Task(
         id=generate_uuid32(),

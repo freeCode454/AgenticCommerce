@@ -102,6 +102,7 @@ class BatchService(BaseService):
         return {
             "batch": {
                 "id": batch.id, "name": batch.name, "status": batch.status,
+                "config": batch.config,
                 "total_count": batch.total_count, "completed_count": batch.completed_count,
                 "failed_count": batch.failed_count,
             },

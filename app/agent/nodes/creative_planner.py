@@ -1,4 +1,4 @@
-"""Generate and persist validated English Amazon copy from the actual SKU."""
+"""Generate and persist validated English copy for the requested platform."""
 
 import json
 import logging
@@ -21,6 +21,7 @@ from app.core.generation import (
     product_context,
 )
 from app.core.task_execution import fence_execution
+from app.core.channels import CHANNELS, channel
 from app.models.copy import Copy
 from app.prompt.templates import load_prompt_template
 
@@ -47,15 +48,16 @@ async def creative_planner_node(state: AgentState) -> dict[str, Any]:
         sku = product_context(state.get("sku_data") or {})
         reports = state.get("quality_reports") or []
         feedback = reports[-1] if retry_count and reports else None
+        platform = channel(state.get("config"))
         context = {
             "product_facts": sku,
             "requirement_analysis": (state.get("requirement_report") or {}).get(
                 "analysis_text", ""
             ),
             "review_feedback": feedback,
-            "target": {"platform": "amazon", "language": "en"},
+            "target": {"platform": platform, "language": "en"},
         }
-        system = load_prompt_template("creative_planner")
+        system = load_prompt_template("creative_planner") + CHANNELS[platform].instructions()
         instruction = (
             "只输出符合下方 schema 的 JSON 对象，不要 Markdown 或解释。所有文案使用英文。"
             "商品事实仅来自 product_facts；需求分析仅供组织表达，不可作为新增事实的依据。"

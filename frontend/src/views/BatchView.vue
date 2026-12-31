@@ -6,7 +6,9 @@ import client from '@/api/client'
 import { createSubmissionKey } from '@/utils/submissionKey'
 import { useCollection } from '@/composables/useCollection'
 import { useUiStore } from '@/stores/ui'
-import { dateText, errorMessage } from '@/utils/format'
+import ChannelPicker from '@/components/ui/ChannelPicker.vue'
+import type { Channel } from '@/config/channels'
+import { dateText, errorMessage, platformText } from '@/utils/format'
 import type { Batch, Sku, Task, ApiResponse } from '@/types'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PageHeading from '@/components/ui/PageHeading.vue'
@@ -18,6 +20,7 @@ import SkuPicker from '@/components/ui/SkuPicker.vue'
 const list = useCollection<Batch>('/batches', 9),
   ui = useUiStore(),
   show = ref(false),
+  platform = ref<Channel>('amazon'),
   name = ref(''),
   selected = ref<Sku[]>([]),
   busy = ref(false),
@@ -31,6 +34,7 @@ const submissionKey = createSubmissionKey()
 let detailSequence = 0
 function open() {
   submissionKey.reset()
+  platform.value = 'amazon'
   name.value = ''
   selected.value = []
   error.value = ''
@@ -57,7 +61,7 @@ async function submit() {
       sku_ids: selected.value.map((sku) => sku.id),
       config: {
         language: 'en',
-        platform: 'amazon',
+        platform: platform.value,
         media_type: 'both',
         max_retries: 2,
       },
@@ -78,6 +82,7 @@ async function submit() {
 }
 async function loadDetail(id: string) {
   const seq = ++detailSequence
+  detail.value = null
   detailId.value = id
   detailOpen.value = true
   detailLoading.value = true
@@ -125,7 +130,7 @@ async function loadDetail(id: string) {
           <StatusBadge :status="batch.status" />
         </div>
         <h2>{{ batch.name }}</h2>
-        <p class="card-description">{{ batch.total_count }} 件商品 · 完整内容生成</p>
+        <p class="card-description">{{ batch.total_count }} 件商品 · {{ platformText(batch.config?.platform || 'amazon') }}</p>
         <div class="batch-counts">
           <div><b>{{ batch.completed_count ?? '—' }}</b>已完成</div>
           <div><b>{{ batch.failed_count ?? '—' }}</b>执行失败</div>
@@ -171,9 +176,10 @@ async function loadDetail(id: string) {
         <span class="field-label">选择商品 · 已选 {{ selected.length }} / 100</span>
         <SkuPicker v-if="show" v-model="selected" multiple :busy="busy" />
       </div>
+      <ChannelPicker v-model="platform" :busy="busy" />
       <div class="notice">
         <AppIcon name="layers" />
-        <span>每件商品生成英文 Amazon 文案、图片与视频。审核未通过时最多重试 2 次。</span>
+        <span>本批次全部商品使用同一平台。每件商品审核未通过时最多重试 2 次。</span>
       </div>
       <GenerationModels v-if="show" />
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
@@ -195,7 +201,8 @@ async function loadDetail(id: string) {
       </button>
     </template>
   </AppDialog>
-  <AppDialog v-model="detailOpen" :title="detail?.batch.name || '批次详情'" drawer>
+  <AppDialog v-model="detailOpen" :title="detail?.batch.name || '批次详情'" detail="grid">
+    <template v-if="detail" #eyebrow><span class="subtle">{{ platformText(detail.batch.config?.platform || 'amazon') }} · 批量任务</span></template>
     <PageState
       :loading="detailLoading"
       :error="detailError"

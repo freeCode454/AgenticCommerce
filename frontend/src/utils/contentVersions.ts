@@ -1,8 +1,9 @@
 import type { Asset, CopyContent, RevisionTarget } from '@/types'
 import { revisionLabels } from '@/config/workflow'
-import { dateText } from '@/utils/format'
+import { dateText, platformText } from '@/utils/format'
 
 export interface VersionItem {
+  platform?: string
   id: string
   task_id: string
   at: string
@@ -20,6 +21,7 @@ export interface VersionList {
   selection_version: number
   source_version_id?: string | null
   selected_task_id?: string | null
+  selected_tasks?: Record<string, string>
 }
 export interface ContentVersion extends VersionItem {
   copy: CopyContent
@@ -39,7 +41,7 @@ export function versionName(item: VersionItem) {
 }
 
 export function versionLabel(item: VersionItem) {
-  return dateText(item.at) + ' · ' + versionName(item) + ' · ' + item.id.slice(2, 8)
+  return platformText(item.platform || 'amazon') + ' · ' + dateText(item.at) + ' · ' + versionName(item) + ' · ' + item.id.slice(2, 8)
 }
 
 export function versionStatus(item: ContentVersion) {

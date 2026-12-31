@@ -13,6 +13,7 @@ from app.agent.state import AgentState
 from app.clients.postgres import AsyncSessionLocal
 from app.clients.provider_factory import ProviderFactory
 from app.core.generation import require_visual_plan
+from app.core.channels import CHANNELS, channel
 from app.core.task_execution import active_execution, fence_execution
 from app.models.asset import Asset
 from app.prompt.templates import load_prompt_template
@@ -36,16 +37,17 @@ async def video_generator_node(state: AgentState) -> dict:
         logger.info(f"已加载视频智能体提示词模板 ({len(agent_prompt)} 字符)")
 
     video_prompt = prompts.video_storyboard
+    ratio = CHANNELS[channel(state.get("config"))].ratio
     ref_image_url = images[0].get("url") if images else None
 
     if active_execution.get():
-        vid_res = await generate_durable_video(prompt=video_prompt, duration=5, aspect_ratio="16:9",
+        vid_res = await generate_durable_video(prompt=video_prompt, duration=5, aspect_ratio=ratio,
             image_url=ref_image_url, round_number=state.get("retry_count", 0),
             use_archived_frame=bool((state.get("config") or {}).get("revision")))
     else:
         video_client = ProviderFactory.get_video_client("kling")
         vid_res = await video_client.generate_video(
-            prompt=video_prompt, duration=5, aspect_ratio="16:9", image_url=ref_image_url)
+            prompt=video_prompt, duration=5, aspect_ratio=ratio, image_url=ref_image_url)
 
     video_url = vid_res.get("video_url", "")
     cost = vid_res.get("cost", 0.0)
@@ -56,9 +58,9 @@ async def video_generator_node(state: AgentState) -> dict:
         "sub_type": "product_showcase",
         "url": video_url,
         "duration": vid_res.get("duration", 5),
-        "aspect_ratio": vid_res.get("aspect_ratio", "16:9"),
+        "aspect_ratio": vid_res.get("aspect_ratio", ratio),
         "is_mock": is_mock,
-        "meta": {"model": vid_res.get("model", "wan3.0-video"), "fps": 30,
+        "meta": {"model": vid_res.get("model", "wan3.0-video"), "requested_ratio": ratio,
                  "billing_status": vid_res.get("billing_status"), "expires_at": vid_res.get("expires_at")},
     }
 
@@ -103,7 +105,7 @@ async def video_generator_node(state: AgentState) -> dict:
         elapsed_ms=elapsed_ms,
         cost=cost,
         progress=85,
-        input_data={"prompt": video_prompt, "ref_image": bool(ref_image_url), "duration": 5, "aspect_ratio": "16:9"},
+        input_data={"prompt": video_prompt, "ref_image": bool(ref_image_url), "duration": 5, "aspect_ratio": ratio},
         model=vid_res.get("model"),
         output_data=video_info,
         provider_job_id=vid_res.get("provider_job_id"),

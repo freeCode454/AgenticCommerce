@@ -20,12 +20,12 @@ const platforms = [
   {
     name: 'Shopify',
     mark: 's',
-    description: '未来可将品牌内容用于独立站商品页面。',
+    description: '生成独立站商品描述、店内标签和横屏视频。',
   },
   {
-    name: 'TikTok',
+    name: 'TikTok Shop',
     mark: 't',
-    description: '未来可将视频素材用于内容电商场景。',
+    description: '生成短句卖点和演示脚本，按竖屏请求视频。',
   },
 ]
 function viewRecord(record: Listing) {
@@ -47,7 +47,7 @@ function viewRecord(record: Listing) {
     <article v-for="platform in platforms" :key="platform.name" class="card platform-card">
       <div class="row between">
         <span class="provider-mark">{{ platform.mark }}</span>
-        <span class="badge badge-neutral">接入筹备中</span>
+        <span class="badge badge-neutral">可创作 · 未接入发布</span>
       </div>
       <h3>{{ platform.name }}</h3>
       <p>{{ platform.description }}</p>
@@ -71,7 +71,7 @@ function viewRecord(record: Listing) {
         <option value="">全部平台</option>
         <option value="amazon">Amazon</option>
         <option value="shopify">Shopify</option>
-        <option value="tiktok">TikTok</option>
+        <option value="tiktok">TikTok Shop</option>
       </select>
     </div>
     <button v-if="!list.error" class="btn btn-secondary" :disabled="list.loading" @click="list.reload()">
@@ -128,7 +128,7 @@ function viewRecord(record: Listing) {
     :loading="list.loading"
     :has-more="list.hasMore"
   />
-  <AppDialog v-model="open" title="本地刊登记录" drawer>
+  <AppDialog v-model="open" title="本地刊登记录" detail="globe">
     <template v-if="selected">
       <p class="notice notice-warning">此记录未验证平台上架状态。</p>
       <dl class="details-list mt-5">

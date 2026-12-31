@@ -205,9 +205,9 @@ async function copy() {
 }
 </script>
 <template>
-  <AppDialog :model-value="modelValue" :title="step.name" drawer @update:model-value="emit('update:modelValue', $event)">
+  <AppDialog :model-value="modelValue" :title="step.name" :detail="step.icon" @update:model-value="emit('update:modelValue', $event)">
     <template #eyebrow>
-      <span class="trace-eyebrow"><AppIcon :name="step.icon" :size="16" />创作流程 · {{ index + 1 }} / {{ steps.length }}</span>
+      <span class="trace-eyebrow">创作流程 · {{ index + 1 }} / {{ steps.length }}</span>
     </template>
     <template #heading-actions>
       <div class="trace-pager">
@@ -358,8 +358,8 @@ async function copy() {
 .trace-eyebrow { color: var(--primary-hover); font-size: 13px; font-weight: 550; margin-bottom: 4px; }
 .trace-pager { margin-left: auto; gap: 4px; padding-right: 12px; border-right: 1px solid var(--border); }
 .trace-pager .icon-button { height: 38px; width: 38px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.trace-tabs { display: flex; flex: none; gap: 14px; padding: 0 24px; border-bottom: 1px solid var(--border); }
-.trace-tabs button { padding: 0 10px; height: 49px; border-bottom: 3px solid transparent; color: var(--text-muted); font-weight: 500; }
+.trace-tabs { display: flex; flex: none; gap: 12px; padding: 0 28px; border-bottom: 1px solid var(--border); }
+.trace-tabs button { padding: 0 16px; height: 48px; border-bottom: 2px solid transparent; color: var(--text-muted); font-weight: 500; }
 .trace-tabs button:focus-visible, .trace-panel:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .trace-tabs button:hover { color: var(--primary-hover); background: var(--surface-blue); }
 .trace-tabs button[aria-selected=true] { border-color: var(--primary); color: var(--primary-hover); font-weight: 650; }

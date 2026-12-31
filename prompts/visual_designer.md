@@ -9,7 +9,7 @@
 - `main_image`：当前商品的白底主图摄影方案。
 - `scene_image`：符合该商品实际用途的场景图方案。
 - `detail_image`：展示已知材料、结构或外观的细节图方案。
-- `video_storyboard`：5 秒、16:9 的商品展示视频方案，镜头数量与动作应适合这一时长。
+- `video_storyboard`：5 秒的商品展示视频方案，按 `media_requirements.video_aspect_ratio` 构图，镜头数量与动作应适合这一时长。
 
 ## 内容约束
 

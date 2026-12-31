@@ -7,13 +7,15 @@ const props = withDefaults(
     title: string
     description?: string
     busy?: boolean
-    drawer?: boolean
+    detail?: string
     wide?: boolean
   }>(),
-  { busy: false, drawer: false, wide: false },
+  { busy: false, wide: false },
 )
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 const dialog = ref<HTMLDialogElement>()
+const expanded = ref(false)
+const dismiss = ref<HTMLButtonElement>()
 const titleId = `dialog-${Math.random().toString(36).slice(2)}`
 let previous: HTMLElement | null = null
 let alive = true
@@ -31,8 +33,10 @@ async function sync() {
   if (!alive || !dialog.value) return
   if (props.modelValue && !dialog.value.open) {
     lastError = ''
+    expanded.value = false
     previous = document.activeElement as HTMLElement
     dialog.value.showModal()
+    if (props.detail) dismiss.value?.focus({ preventScroll: true })
     dialog.value.scrollTop = 0
     const body = dialog.value.querySelector('.dialog-body')
     if (body) body.scrollTop = 0
@@ -93,7 +97,7 @@ onBeforeUnmount(() => {
       ref="dialog"
       :aria-describedby="description ? titleId + '-help' : undefined"
       class="app-dialog"
-      :class="{ 'dialog-drawer': drawer, 'dialog-wide': wide }"
+      :class="{ 'dialog-detail': detail, 'dialog-expanded': detail && expanded, 'dialog-wide': wide }"
       :aria-labelledby="titleId"
       :aria-busy="busy"
       @cancel.prevent="close"
@@ -101,13 +105,25 @@ onBeforeUnmount(() => {
       @click="outside"
     >
       <header class="dialog-heading">
-        <div>
+        <span v-if="detail" class="detail-symbol"><AppIcon :name="detail" :size="22" /></span>
+        <div class="dialog-caption">
           <slot name="eyebrow" />
-          <h2 :id="titleId">{{ title }}</h2>
+          <h2 :id="titleId" :title="title">{{ title }}</h2>
           <p v-if="description" :id="titleId + '-help'">{{ description }}</p>
         </div>
         <slot name="heading-actions" />
         <button
+          v-if="detail"
+          type="button"
+          class="icon-button detail-size"
+          :aria-label="expanded ? '还原窗口' : '放大窗口'"
+          :title="expanded ? '还原窗口' : '放大窗口'"
+          @click="expanded = !expanded"
+        >
+          <AppIcon :name="expanded ? 'minimize' : 'maximize'" :size="18" />
+        </button>
+        <button
+          ref="dismiss"
           type="button"
           class="icon-button"
           :disabled="busy"
@@ -118,7 +134,7 @@ onBeforeUnmount(() => {
         </button>
       </header>
       <slot name="toolbar" />
-      <div class="dialog-body"><slot /></div>
+      <div class="dialog-body" :tabindex="detail ? 0 : undefined"><slot /></div>
       <footer v-if="$slots.footer" class="dialog-footer">
         <slot name="footer" />
       </footer>

@@ -432,7 +432,7 @@ for (const mode of ['full', 'empty', 'error'] as const)
     })
   }
 
-test('手机导航抽屉焦点、Escape 恢复与页面搜索', async ({ page }) => {
+test('手机分组导航焦点、Escape 恢复与页面搜索', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await setup(page)
   await page.goto('/dashboard')

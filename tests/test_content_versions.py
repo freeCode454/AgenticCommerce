@@ -202,6 +202,61 @@ async def test_restore_review_approve_and_replace_selection_without_regenerating
     assert (await get(ctx, ctx.live))["fingerprint"] == original["fingerprint"]
 
 
+async def test_selections_are_independent_and_restores_retain_channel(versions):
+    ctx = versions
+    for number, platform in enumerate(("amazon", "shopify", "tiktok")):
+        if not number:
+            task_id = ctx.tid
+        else:
+            source = await get(ctx, ctx.live)
+            response = await ctx.client.post(
+                ctx.live + "/restore", headers={"Idempotency-Key": "draft-" + platform},
+                json={"fingerprint": source["fingerprint"]},
+            )
+            task_id = response.json()["data"]["task_id"]
+            async with ctx.sessions() as db:
+                task = await db.get(Task, task_id)
+                task.config = {"platform": platform}
+                execution = await db.get(TaskExecution, task.execution_id)
+                execution.state_snapshot = {**execution.state_snapshot, "config": task.config}
+                task.status = "completed"
+                db.add(ComplianceReport(
+                    tenant_id=ctx.a, task_id=task_id, sku_id=ctx.sku_a, execution_id=task.execution_id,
+                    status="passed", passed=1, human_decision="approved",
+                ))
+                await db.commit()
+        url = ctx.base + "/t_" + task_id
+        detail = await get(ctx, url)
+        assert detail["can_select"] and detail["platform"] == platform
+        response = await ctx.client.put(url + "/selection", json={
+            "fingerprint": detail["fingerprint"], "selection_version": number, "selected": True,
+        })
+        assert response.status_code == 200
+        choices = (await get(ctx, ctx.base, task_id=task_id))["selected_tasks"]
+        assert choices["amazon"] == ctx.tid and choices[platform] == task_id
+        assert len(choices) == number + 1
+        matching = await get(ctx, "/api/v1/tasks", platform=platform)
+        assert matching["total"] == 1 and matching["items"][0]["is_selected"]
+        audit = await get(ctx, "/api/v1/compliance/reports", task_id=task_id)
+        assert audit["items"][0]["platform"] == platform
+        assert (await get(ctx, "/api/v1/compliance/reports/" + detail["review"]["id"]))["platform"] == platform
+        if number:
+            response = await ctx.client.post(
+                url + "/restore", headers={"Idempotency-Key": "copy-" + platform},
+                json={"fingerprint": detail["fingerprint"]},
+            )
+            draft = await get(ctx, "/api/v1/tasks/" + response.json()["data"]["task_id"])
+            assert draft["task"]["config"]["platform"] == platform
+            assert draft["task"]["status"] == "review_required"
+            assert (await ctx.client.delete("/api/v1/assets/" + detail["assets"][0]["id"])).status_code == 409
+    assert sum(t["is_selected"] for t in (await get(ctx, "/api/v1/packages"))["items"]) == 3
+    assert sum(c["is_selected"] for c in (await get(ctx, "/api/v1/copies"))["items"]) == 3
+    assert (await ctx.client.put(url + "/selection", json={
+        "fingerprint": detail["fingerprint"], "selection_version": 3, "selected": False,
+    })).status_code == 200
+    assert set((await get(ctx, ctx.base, **ctx.params))["selected_tasks"]) == {"amazon", "shopify"}
+
+
 async def test_restored_copy_keeps_the_actual_source_pinned_after_multiple_edits(versions):
     ctx = versions
     original = await get(ctx, ctx.live)

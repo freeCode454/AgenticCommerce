@@ -7,7 +7,7 @@ import { useTaskWorkspace } from '@/composables/useTaskWorkspace'
 import { createSubmissionKey } from '@/utils/submissionKey'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
-import { dateText, errorMessage, fullCopy } from '@/utils/format'
+import { dateText, errorMessage, fullCopy, platformText } from '@/utils/format'
 import type { ApiResponse, Asset } from '@/types'
 import { assetKind } from '@/utils/assetKind'
 import AssetPreviewDialog from '@/components/ui/AssetPreviewDialog.vue'
@@ -46,7 +46,7 @@ const steps = computed(() => taskSteps(revision.value?.target, !!restored.value)
 const comparing = ref(false)
 const revising = ref(false)
 const tab = ref('copy'),
-  drawer = ref(false),
+  nodeOpen = ref(false),
   selected = ref(''),
   retrying = ref(false),
   canceling = ref(false)
@@ -94,7 +94,7 @@ const stages = computed(() => steps.value.map((step) => {
 const completed = computed(() => stages.value.filter((step) => step.status === 'success').length)
 watch(taskId, () => {
   comparing.value = false
-  drawer.value = false
+  nodeOpen.value = false
   selected.value = ''
 })
 const canRecoverReview = computed(() =>
@@ -154,7 +154,7 @@ async function cancel() {
 }
 function openNode(key: string) {
   selected.value = key
-  drawer.value = true
+  nodeOpen.value = true
 }
 </script>
 <template>
@@ -184,6 +184,7 @@ function openNode(key: string) {
       <div class="workbench-summary">
         <div class="row wrap">
           <StatusBadge :status="detail.task.status" />
+          <span class="platform-tag">{{ platformText(detail.task.config?.platform || 'amazon') }}</span>
           <span class="code-pill">{{ detail.task.sku_code || detail.task.id }}</span>
           <span v-if="revision" class="tag">局部重做 · {{ revisionLabels[revision.target] }}</span>
           <span v-if="restored" class="tag">历史副本</span>
@@ -308,7 +309,7 @@ function openNode(key: string) {
             class="node-button"
             type="button"
             aria-haspopup="dialog"
-            :aria-expanded="drawer && step.key === selected"
+            :aria-expanded="nodeOpen && step.key === selected"
             :title="'查看' + step.name + '的执行日志、输入与输出'"
             :class="{
               'node-current': step.status === 'running',
@@ -467,7 +468,7 @@ function openNode(key: string) {
   <RevisionDialog v-if="detail && canManage" :key="detail.task.id" v-model="revising" :detail="detail" :tab="tab" />
   <VersionDialog v-if="detail && comparing" :task="detail.task" :can-manage="canManage"
     @close="comparing = false" @changed="refresh" />
-  <NodeDetail v-if="detail" v-model="drawer" v-model:selected="selected"
+  <NodeDetail v-if="detail" v-model="nodeOpen" v-model:selected="selected"
     :detail="detail" :nodes="nodes" :refreshing="refreshing" :error="error" @refresh="refresh" @preview="previewAsset" />
 </template>
 

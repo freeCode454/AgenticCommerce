@@ -268,6 +268,18 @@ async def test_revision_requires_ownership_current_version_and_confirmed_scope(s
         app.dependency_overrides.pop(get_db)
 
 
+@pytest.mark.parametrize("platform", ["shopify", "tiktok"])
+async def test_revision_inherits_platform(source, platform):
+    ctx = source
+    async with ctx.sessions() as db:
+        task = await db.get(Task, ctx.tid)
+        task.config = {**task.config, "platform": platform}
+        await db.commit()
+    ctx.version = (await detail(ctx, ctx.tid))["revision_options"]["source_version"]
+    child = await revise(ctx, "title")
+    assert (await detail(ctx, child))["task"]["config"]["platform"] == platform
+
+
 async def test_one_missing_slot_can_be_repaired_and_changed_sku_blocks_reuse(source):
     ctx = source
     async with ctx.sessions() as db:

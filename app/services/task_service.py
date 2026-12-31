@@ -7,7 +7,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.task_config import TaskConfig
 from app.services.delivery_content import (
@@ -44,10 +44,12 @@ class TaskService(BaseService):
         self, tenant_id: str, page: int = 1, page_size: int = 10,
         status: Optional[str] = None, sku_id: Optional[str] = None,
         assignee_id: str | None = None,
-        days: int | None = None, outcome: str | None = None,
+        days: int | None = None, outcome: str | None = None, platform: str | None = None,
     ) -> tuple:
         """分页查询任务列表（含 SKU 关联信息）"""
         query = select(Task).where(Task.tenant_id == tenant_id, Task.is_deleted == 0)
+        if platform:
+            query = query.where(func.coalesce(Task.config["platform"].as_string(), "amazon") == platform)
         if status:
             query = query.where(Task.status == status)
         if days or outcome:
@@ -74,7 +76,7 @@ class TaskService(BaseService):
             sku_info = products.get(t.sku_id)
             result.append({
                 "id": t.id, "sku_id": t.sku_id,
-                "is_selected": bool(sku_info and sku_info.selected_task_id == t.id),
+                "is_selected": bool(sku_info and t.id in sku_info.selected_tasks.values()),
                 "sku_code": sku_info.code if sku_info else "",
                 "sku_name": sku_info.name if sku_info else "",
                 "assignee_ids": sku_info.assignee_ids if sku_info else [],
@@ -148,7 +150,7 @@ class TaskService(BaseService):
         return {
             "task": {
                 "id": task.id, "sku_id": task.sku_id,
-                "is_selected": bool(sku_obj and sku_obj.selected_task_id == task.id),
+                "is_selected": bool(sku_obj and task.id in sku_obj.selected_tasks.values()),
                 "sku_name": sku_obj.name if sku_obj else "",
                 "assignee_ids": sku_obj.assignee_ids if sku_obj else [],
                 "sku_code": sku_obj.code if sku_obj else "",
@@ -246,7 +248,7 @@ class TaskService(BaseService):
         try:
             TaskConfig.model_validate(task.config or {})
         except ValidationError as error:
-            raise TaskConflictError("旧任务的生成配置不再支持，请新建英文 Amazon 完整生成任务。") from error
+            raise TaskConflictError("旧任务的生成配置不再支持，请新建英文完整生成任务。") from error
         await preserve_version(self.session, task, "rerun", user_id)
         enqueue(self.session, task, user_id, request_key=request_key, providers=providers)
         await refresh_batch(self.session, tenant_id, task.batch_id)

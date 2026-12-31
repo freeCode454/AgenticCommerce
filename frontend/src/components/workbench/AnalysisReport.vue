@@ -207,7 +207,7 @@ details.report-evidence { padding-block: 0; }
   min-width: 7em; vertical-align: top; white-space: normal;
 }
 .analysis-report :deep(th) { color: var(--text-main); background: var(--surface-blue); }
-/* The drawer scrollport starts above its content padding. */
+/* The dialog scrollport starts above its content padding. */
 @media (max-width: 767px) {
   .report-tools { top: -16px; }
 }

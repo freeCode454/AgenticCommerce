@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.task_config import RevisionRequest, TaskConfig
+from app.core.channels import Channel
 from app.core.deps import get_current_user_and_tenant, get_db
 from app.services.task_queue import TaskConflictError
 from app.services.task_service import TaskService
@@ -37,6 +38,7 @@ async def list_tasks(
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=100),
     status: Optional[str] = None,
+    platform: Channel | None = None,
     sku_id: Optional[str] = None,
     mine: bool = False,
     days: int | None = Query(None, ge=1, le=90),
@@ -48,7 +50,7 @@ async def list_tasks(
     svc = TaskService(db)
     items, total = await svc.list_tasks(user_tenant["tenant_id"], page, page_size, status, sku_id,
                                         assignee_id=user_tenant["user_id"] if mine else None,
-                                        days=days, outcome=outcome)
+                                        days=days, outcome=outcome, platform=platform)
     return {"code": 200, "data": {"items": items, "total": total, "page": page, "page_size": page_size}, "message": "获取成功"}
 
 

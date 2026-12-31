@@ -11,6 +11,7 @@ import PageState from '@/components/ui/PageState.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import TaskCreateDialog from '@/components/ui/TaskCreateDialog.vue'
+import { channels, findChannel } from '@/config/channels'
 const statuses = [
   { id: '', name: '全部任务' },
   { id: 'pending', name: '待处理' },
@@ -31,7 +32,12 @@ const mine = computed({
   get: () => route.query.mine === 'true',
   set: (value: boolean) => { void router.replace({ query: { ...route.query, mine: value ? 'true' : undefined } }) },
 })
+const platform = computed({
+  get: () => findChannel(route.query.platform)?.id || '',
+  set: (value: string) => { void router.replace({ query: { ...route.query, platform: value || undefined } }) },
+})
 const filters = computed(() => ({
+  platform: platform.value || undefined,
   status: status.value || undefined, mine: mine.value ? 'true' : undefined,
   sku_id: typeof route.query.sku_id === 'string' ? route.query.sku_id : undefined,
   days: ['7', '30', '90'].includes(String(route.query.days)) ? Number(route.query.days) : undefined,
@@ -84,6 +90,10 @@ watch(filters, (params, old) => {
     </button>
   </div>
   <div class="row wrap task-scope mb-4">
+    <select v-model="platform" aria-label="按平台筛选" class="select">
+      <option value="">全部平台</option>
+      <option v-for="item in channels" :key="item.id" :value="item.id">{{ item.name }}</option>
+    </select>
     <label class="checkbox-label"><input v-model="mine" type="checkbox" />我负责的</label>
     <span v-if="filters.sku_id" class="tag">商品 · {{ list.items[0]?.sku_code || '指定商品' }}</span>
     <span v-if="filters.days" class="tag">近 {{ filters.days }} 天创建</span>
@@ -123,7 +133,7 @@ watch(filters, (params, old) => {
                 </details>
               </td>
               <td data-label="平台与内容">
-                <span class="platform-tag">{{ platformText(task.config?.platform) }}</span>
+                <span class="platform-tag">{{ platformText(task.config?.platform || 'amazon') }}</span>
                 <p v-if="task.config?.restored_from" class="subtle">历史副本</p>
                 <p v-else-if="task.config?.revision" class="subtle">局部重做 · {{ revisionLabels[task.config.revision.target] }}</p>
                 <p v-else class="subtle">英文文案 · 图片 · 视频</p>
@@ -157,11 +167,13 @@ watch(filters, (params, old) => {
   <TaskCreateDialog
     v-if="showCreate"
     v-model="showCreate"
+    :initial-platform="findChannel(platform)?.id"
     @created="router.push(`/workbench/${$event}`)"
   />
 </template>
 <style scoped>
 .task-scope { gap: 8px 18px; }
+.task-scope .select { width: auto; min-width: 146px; }
 .task-scope label, .task-scope button { min-height: 36px; }
 .task-scope .tag { overflow-wrap: anywhere; max-width: 100%; }
 </style>

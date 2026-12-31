@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import client from '@/api/client'
 import { useCollection } from '@/composables/useCollection'
-import { dateText, errorMessage } from '@/utils/format'
+import { dateText, errorMessage, platformText } from '@/utils/format'
 import type { ApiResponse, Report } from '@/types'
 import PageHeading from '@/components/ui/PageHeading.vue'
 import PageState from '@/components/ui/PageState.vue'
@@ -11,6 +11,9 @@ import AppDialog from '@/components/ui/AppDialog.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import ReviewResult from '@/components/ui/ReviewResult.vue'
+import ChannelPicker from '@/components/ui/ChannelPicker.vue'
+import type { Channel } from '@/config/channels'
+const platform = ref<Channel>('amazon')
 const list = useCollection<Report>('/compliance/reports', 12),
   open = ref(false),
   checking = ref(false),
@@ -38,6 +41,7 @@ async function view(report: Report) {
   }
 }
 function start() {
+  platform.value = 'amazon'
   title.value = ''
   content.value = ''
   failure.value = ''
@@ -51,7 +55,7 @@ async function check() {
     const { data } = await client.post<ApiResponse<Report>>('/compliance/check', {
       title: title.value.trim(),
       content: content.value.trim(),
-      target_platform: 'amazon',
+      target_platform: platform.value,
     })
     selected.value = data.data
     checking.value = false
@@ -103,7 +107,7 @@ async function check() {
           <tr v-for="report in list.items" :key="report.id">
             <td data-label="商品 / 任务">
               <strong>{{ report.sku_name || report.sku_code || '独立文案检查' }}</strong>
-              <small>{{ report.task_id || report.id }}</small>
+              <small><template v-if="report.platform">{{ platformText(report.platform) }} · </template>{{ report.task_id || report.id }}</small>
             </td>
             <td data-label="综合评分">
               <span class="score-value">{{ report.score }}</span>
@@ -145,18 +149,20 @@ async function check() {
     :loading="list.loading"
     :has-more="list.hasMore"
   />
-  <AppDialog v-model="open" title="审核详情" drawer>
+  <AppDialog v-model="open" title="审核详情" detail="shield">
+    <template v-if="selected?.platform" #eyebrow><span class="subtle">{{ platformText(selected.platform) }}</span></template>
     <PageState :loading="loading" :error="failure" @retry="selected && view(selected)">
       <ReviewResult v-if="selected" :report="selected" />
+    </PageState>
+    <template v-if="selected?.task_id && !loading && !failure" #footer>
       <RouterLink
-        v-if="selected?.task_id"
-        class="btn btn-secondary mt-5"
+        class="btn btn-primary"
         :to="{ path: `/workbench/${selected.task_id}`, query: { tab: 'review' } }"
         @click="open = false"
       >
         打开关联工作台
       </RouterLink>
-    </PageState>
+    </template>
   </AppDialog>
   <AppDialog
     v-model="checking"
@@ -166,8 +172,9 @@ async function check() {
   >
     <form id="compliance-check" class="form-stack" @submit.prevent="check">
       <p class="notice notice-warning">
-        点击“开始检查”会调用 AI 模型，可能产生费用。当前目标平台为 Amazon。
+        点击“开始检查”会调用 AI 模型，可能产生费用。
       </p>
+      <ChannelPicker v-model="platform" :busy="busy" review />
       <p v-if="failure" class="notice notice-error" role="alert">
         {{ failure }}
       </p>

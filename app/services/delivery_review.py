@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.generation import CopyDraft
+from app.core.channels import CHANNELS, channel
 from app.models.base import utc_now
 from app.models.compliance import ComplianceReport
 from app.models.sku import Sku
@@ -95,6 +96,9 @@ async def review_copy(
     ))).scalar_one_or_none()
     if sku is None:
         raise TaskConflictError("关联商品已不存在，无法核对文案事实")
+    platform = channel(task.config)
+    if platform not in CHANNELS:
+        raise TaskConflictError("该任务的目标平台暂不支持复审。")
     facts = {field: getattr(sku, field) for field in ("name", "category", "description", "specs")}
     content = json.dumps(draft.model_dump(exclude={"title"}), ensure_ascii=False)
 
@@ -114,7 +118,9 @@ async def review_copy(
         start = time.monotonic()
         try:
             async with asyncio.timeout(REVIEW_TIMEOUT):
-                result, usage, available = await ComplianceService.evaluate_copy(draft.title, content, facts=facts)
+                result, usage, available = await ComplianceService.evaluate_copy(
+                    draft.title, content, target_platform=platform, facts=facts,
+                )
         except TimeoutError:
             result, usage, available = {
                 "score": 0.0, "passed": 0, "dimensions": {},
@@ -151,7 +157,7 @@ async def review_copy(
         prompt_tokens=usage.get("prompt_tokens", 0), completion_tokens=usage.get("completion_tokens", 0),
         cost=usage.get("cost", 0.0), created_by=user_id,
         prompt_record=log_value(review_model),
-        input_data=log_value({"product_facts": facts, "copywriting": draft.model_dump()}),
+        input_data=log_value({"product_facts": facts, "copywriting": draft.model_dump(), "target_platform": platform}),
         output_data=log_value({**result, "report_id": report.id, "status": report.status}),
     ))
     await db.commit()

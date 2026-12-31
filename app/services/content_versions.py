@@ -7,6 +7,7 @@ from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.task_config import TaskConfig
+from app.core.channels import CHANNELS, channel
 from app.core.generation import CopyDraft
 from app.models import Asset, ContentHistory, Copy, OperationLog, Sku, Task, TaskExecution
 from app.models.base import generate_uuid32, utc_now
@@ -36,13 +37,12 @@ def review_summary(report) -> dict | None:
 
 async def guard_selected(db: AsyncSession, tenant_id: str, task_id: str) -> None:
     selected = await db.scalar(
-        select(Sku.id).where(
-            Sku.tenant_id == tenant_id,
-            Sku.selected_task_id == task_id,
-            Sku.is_deleted == 0,
+        select(Sku).join(Task, Task.sku_id == Sku.id).where(
+            Sku.tenant_id == tenant_id, Sku.is_deleted == 0,
+            Task.tenant_id == tenant_id, Task.id == task_id,
         )
     )
-    if selected:
+    if selected and task_id in selected.selected_tasks.values():
         raise TaskConflictError("团队正在使用这个版本。请先在版本对比中恢复为副本，或取消采用后再修改。")
 
 
@@ -131,6 +131,7 @@ def describe(row) -> dict:
     config = row.config or {}
     return {
         "id": row.id,
+        "platform": channel(config),
         "task_id": row.task_id,
         "status": row.status,
         "reason": row.reason,
@@ -158,8 +159,7 @@ async def list_versions(db: AsyncSession, sku: Sku, task_id: str, page: int, siz
     source = (anchor.config or {}).get("revision") or {}
     restored = (anchor.config or {}).get("restored_from") or {}
     keys = ["t_" + task_id]
-    if sku.selected_task_id:
-        keys.append("t_" + sku.selected_task_id)
+    keys.extend("t_" + tid for tid in sku.selected_tasks.values())
     source_id = restored.get("version_id")
     if source.get("source_task_id"):
         source_id = "t_" + source["source_task_id"]
@@ -182,7 +182,8 @@ async def list_versions(db: AsyncSession, sku: Sku, task_id: str, page: int, siz
         "total": total,
         "pinned": [describe(row) for row in pins],
         "source_version_id": source_id if any(row.id == source_id for row in pins) else None,
-        "selected_task_id": sku.selected_task_id,
+        "selected_task_id": sku.selected_tasks.get(channel(anchor.config)),
+        "selected_tasks": sku.selected_tasks,
         "selection_version": sku.selection_version,
     }
 
@@ -289,10 +290,11 @@ async def load_version(db: AsyncSession, sku: Sku, version_id: str, *, lock: boo
     ):
         state = {}
     blocked = restore_block(state, sku, content, assets, generation_round)
-    if (task.config or {}).get("platform", "amazon") != "amazon" or (task.config or {}).get(
-        "language", "en"
-    ) != "en":
-        blocked = "目前仅支持英文 Amazon 版本。"
+    platform = channel(task.config)
+    if platform not in CHANNELS or (task.config or {}).get("language", "en") != "en":
+        blocked = "该平台或语言暂不支持恢复和采用。"
+    elif state.get("config") and channel(state["config"]) != platform:
+        blocked = "平台与原任务快照不匹配，仅供查看。"
     if review and review["status"] == "reviewing" and not row.reason:
         blocked = "审核正在进行，请稍后重试。"
     approved = bool(
@@ -326,6 +328,7 @@ async def load_version(db: AsyncSession, sku: Sku, version_id: str, *, lock: boo
         "fingerprint": request_hash(
             {
                 "version": row.id,
+                "platform": platform,
                 "execution": row.execution_id,
                 "copy": content,
                 "media": sorted(media, key=lambda a: a["id"]),
@@ -356,19 +359,20 @@ async def select_version(
         raise TaskConflictError("其他成员已更改团队采用的版本，请重新加载。")
     version = await load_version(db, sku, version_id, lock=True)
     task_id = version.data["task_id"]
+    platform = version.data["platform"]
+    previous = sku.selected_tasks.get(platform)
     if selected:
         check_version(version, fingerprint)
         if not version.data["can_select"]:
             raise TaskConflictError("只有人工已批准且素材已归档的任务可以设为团队当前版本。")
     elif (
-        sku.selected_task_id != task_id
+        previous != task_id
         or version.data["reason"]
         or version.data["fingerprint"] != fingerprint
     ):
         raise TaskConflictError("当前版本已变化，请重新加载。")
-    previous = sku.selected_task_id
-    sku.selected_task_id = task_id if selected else None
-    sku.selection_version += 1
+    current = task_id if selected else None
+    sku.set_selected(platform, current)
     db.add(
         OperationLog(
             tenant_id=sku.tenant_id,
@@ -378,10 +382,10 @@ async def select_version(
             target_type="sku",
             target_id=sku.id,
             created_by=actor["user_id"],
-            detail={"previous_task_id": previous, "task_id": sku.selected_task_id},
+            detail={"platform": platform, "previous_task_id": previous, "task_id": current},
         )
     )
-    result = {"selected_task_id": sku.selected_task_id, "selection_version": sku.selection_version}
+    result = {"selected_task_id": current, "selected_tasks": sku.selected_tasks, "selection_version": sku.selection_version}
     await db.commit()
     return result
 
@@ -408,7 +412,7 @@ async def restore_version(
     check_version(version, fingerprint)
     task_id, execution_id = generate_uuid32(), generate_uuid32()
     origin = {"version_id": version_id, "task_id": version.data["task_id"]}
-    config = {**TaskConfig(max_retries=0).model_dump(), "restored_from": origin}
+    config = {**TaskConfig(max_retries=0, platform=version.data["platform"]).model_dump(), "restored_from": origin}
     identity = dict(tenant_id=sku.tenant_id, sku_id=sku.id, task_id=task_id)
     ownership = dict(**identity, created_by=user_id, execution_id=execution_id)
     # This is an editable draft. No job, provider snapshot, inherited approval or paid call.

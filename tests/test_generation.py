@@ -371,8 +371,11 @@ async def test_invalid_visual_plan_stops_workflow_before_media_nodes(monkeypatch
     assert recorder.call_args.kwargs["status"] == "failed"
 
 
+@pytest.mark.parametrize("platform,name,ratio", [
+    ("amazon", "Amazon", "16:9"), ("shopify", "Shopify", "16:9"), ("tiktok", "TikTok Shop", "9:16"),
+])
 async def test_valid_plan_reaches_media_and_review_without_prompt_replacement(
-    monkeypatch,
+    monkeypatch, platform, name, ratio,
 ):
     from app.agent import graph
     from app.agent.nodes import quality_reviewer
@@ -433,7 +436,7 @@ async def test_valid_plan_reaches_media_and_review_without_prompt_replacement(
         await graph.build_workflow()
         .compile()
         .ainvoke(
-            {"sku_data": {"name": "Ceramic Mug"}, "config": {"media_type": "both"}}
+            {"sku_data": {"name": "Ceramic Mug"}, "config": {"media_type": "both", "platform": platform}}
         )
     )
     assert result["is_passed"] is True
@@ -445,7 +448,15 @@ async def test_valid_plan_reaches_media_and_review_without_prompt_replacement(
         video.generate_video.call_args.kwargs["prompt"] == prompts["video_storyboard"]
     )
     assert video.generate_video.call_args.kwargs["duration"] == 5
-    assert video.generate_video.call_args.kwargs["aspect_ratio"] == "16:9"
+    assert video.generate_video.call_args.kwargs["aspect_ratio"] == ratio
+    assert result["visual_design"]["video_aspect_ratio"] == ratio
+    for call in llm.chat_completion.await_args_list:
+        assert name in call.args[0][0]["content"]
+        if platform != "amazon":
+            assert "Amazon" not in call.args[0][0]["content"]
+    copy_call, plan_call, _ = llm.chat_completion.await_args_list
+    assert json.loads(copy_call.args[0][1]["content"])["context"]["target"]["platform"] == platform
+    assert json.loads(plan_call.args[0][1]["content"])["context"]["media_requirements"]["video_aspect_ratio"] == ratio
     assert llm.chat_completion.await_count == 3
 
 

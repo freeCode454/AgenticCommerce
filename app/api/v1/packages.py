@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 from app.core.deps import get_db, get_current_user_and_tenant
 from app.models.task import Task
+from app.core.channels import CHANNELS, channel
 from app.models.sku import Sku
 from app.models.asset import Asset
 from app.services.delivery_content import complete_media, current_media, human_review, latest_copy, latest_report
@@ -46,16 +47,19 @@ async def list_packages(
     tasks = result.scalars().all()
 
     items = []
+    products = {s.id: s for s in await db.scalars(select(Sku).where(
+        Sku.id.in_({t.sku_id for t in tasks}), Sku.tenant_id == tenant_id, Sku.is_deleted == 0,
+    ))} if tasks else {}
     for t in tasks:
-        sku_res = await db.execute(select(Sku.name, Sku.code, Sku.selected_task_id).where(Sku.id == t.sku_id, Sku.tenant_id == tenant_id, Sku.is_deleted == 0))
-        sku_info = sku_res.first()
+        sku_info = products.get(t.sku_id)
         items.append({
             "task_id": t.id,
-            "is_selected": bool(sku_info and sku_info.selected_task_id == t.id),
+            "is_selected": bool(sku_info and t.id in sku_info.selected_tasks.values()),
+            "platform": channel(t.config),
             "sku_id": t.sku_id,
-            "sku_name": sku_info[0] if sku_info else "",
-            "sku_code": sku_info[1] if sku_info else "",
-            "package_name": f"Delivery_{sku_info[1] if sku_info else t.id}.zip",
+            "sku_name": sku_info.name if sku_info else "",
+            "sku_code": sku_info.code if sku_info else "",
+            "package_name": f"Delivery_{sku_info.code if sku_info else t.id}_{channel(t.config)}.zip",
             "status": "ready",
             "create_time": t.update_time.isoformat() if t.update_time else None,
         })
@@ -88,6 +92,7 @@ async def load_delivery(
     return task, assets, {
         "task_id": task.id,
         "sku_id": task.sku_id,
+        "platform": channel(task.config),
         "copywriting": {
             "title": copy_obj.title,
             "bullets": copy_obj.bullets,
@@ -146,7 +151,8 @@ async def export_package(
 
 def write_zip(file: BinaryIO, assets: list[Asset], manifest: dict) -> int:
     with ZipFile(file, "w") as archive:
-        archive.writestr("copy.json", json.dumps(manifest["copywriting"], ensure_ascii=False, indent=2))
+        copy = {**manifest["copywriting"], "platform": manifest.get("platform", "amazon"), "language": "en"}
+        archive.writestr("copy.json", json.dumps(copy, ensure_ascii=False, indent=2))
         archive.writestr("review.json", json.dumps(manifest["quality_audit"], ensure_ascii=False, indent=2))
         for asset in assets:
             extension = MEDIA_EXTENSIONS[asset.archive_content_type]
@@ -180,12 +186,14 @@ async def download_package(
             raise
         raise HTTPException(status_code=503, detail="交付文件暂时无法打包，请稍后重试") from None
 
+    platform = manifest["platform"]
+    filename = f"delivery-{platform}.zip" if platform in CHANNELS else "delivery.zip"
     return StreamingResponse(
         iter(lambda: file.read(CHUNK_SIZE), b""), media_type="application/zip",
         background=BackgroundTask(file.close),
         headers={
             "Content-Length": str(size), "Cache-Control": "private, no-store",
-            "Content-Disposition": 'attachment; filename="delivery.zip"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
         },
     )

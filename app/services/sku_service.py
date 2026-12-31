@@ -104,15 +104,15 @@ class SkuService(BaseService):
         sku = await self._get_or_404(tenant_id, sku_id)
         clean = {k: v for k, v in update_data.items() if v is not None and getattr(sku, k) != v}
         if clean:
-            if sku.selected_task_id or clear_selection_version is not None:
-                if not sku.selected_task_id or sku.selection_version != clear_selection_version:
+            if sku.selected_tasks or clear_selection_version is not None:
+                if not sku.selected_tasks or sku.selection_version != clear_selection_version:
                     raise HTTPException(409, "团队当前版本已变化，请刷新商品列表后重新确认。")
                 self.session.add(OperationLog(
                     tenant_id=tenant_id, user_id=user_id, created_by=user_id,
                     action="unselect_content", target_type="sku", target_id=sku.id,
-                    detail={"previous_task_id": sku.selected_task_id, "task_id": None, "reason": "sku_changed"},
+                    detail={"previous_tasks": sku.selected_tasks, "task_id": None, "reason": "sku_changed"},
                 ))
-                clean.update(selected_task_id=None, selection_version=sku.selection_version + 1)
+                clean.update(selected_task_id=None, channel_tasks={}, selection_version=sku.selection_version + 1)
             await self.session.execute(update(Sku).where(Sku.id == sku_id, Sku.tenant_id == tenant_id, Sku.is_deleted == 0).values(**clean))
             await self.session.commit()
         return sku_id
@@ -181,6 +181,7 @@ class SkuService(BaseService):
         return {
             "id": s.id, "code": s.code, "name": s.name, "category": s.category,
             "selected_task_id": s.selected_task_id,
+            "selected_tasks": s.selected_tasks,
             "selection_version": s.selection_version,
             "specs": s.specs, "description": s.description, "images": s.images,
             "create_time": s.create_time.isoformat() if s.create_time else None,

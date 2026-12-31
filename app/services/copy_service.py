@@ -13,6 +13,7 @@ from app.models.task import Task
 from app.models.compliance import ComplianceReport
 from app.services.delivery_content import latest_copy
 from app.services.content_versions import preserve_version
+from app.core.channels import channel
 from app.services.task_queue import TaskConflictError, refresh_batch
 
 logger = logging.getLogger("copy_service")
@@ -50,14 +51,19 @@ class CopyService(BaseService):
             Sku.tenant_id == tenant_id, Sku.is_deleted == 0, Sku.id.in_({c.sku_id for c in items}),
         ))} if items else {}
         selected = await self._selected_copy_ids(tenant_id, {
-            s.selected_task_id for s in products.values() if s.selected_task_id
+            tid for s in products.values() for tid in s.selected_tasks.values()
         })
+        channels = {tid: channel(config) for tid, config in await self.session.execute(
+            select(Task.id, Task.config).where(Task.tenant_id == tenant_id, Task.is_deleted == 0,
+                                             Task.id.in_({c.task_id for c in items}))
+        )} if items else {}
         result = []
         for c in items:
             sku_info = products.get(c.sku_id)
             result.append({
                 "id": c.id, "task_id": c.task_id, "sku_id": c.sku_id,
                 "is_selected": c.id in selected,
+                "platform": channels.get(c.task_id),
                 "sku_name": sku_info.name if sku_info else "",
                 "sku_code": sku_info.code if sku_info else "",
                 "assignee_ids": sku_info.assignee_ids if sku_info else [],
@@ -78,7 +84,9 @@ class CopyService(BaseService):
         sku = await self.session.scalar(select(Sku).where(
             Sku.id == c.sku_id, Sku.tenant_id == tenant_id, Sku.is_deleted == 0,
         ))
-        selected = await self._selected_copy_ids(tenant_id, {c.task_id} if sku and sku.selected_task_id == c.task_id else set())
+        selected = await self._selected_copy_ids(
+            tenant_id, {c.task_id} if sku and c.task_id in sku.selected_tasks.values() else set()
+        )
         return {
             "assignee_ids": sku.assignee_ids if sku else [],
             "is_selected": c.id in selected,

@@ -4,6 +4,7 @@
 """
 
 from typing import Annotated, Literal, Optional
+from app.core.channels import Channel
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +20,7 @@ router = APIRouter(prefix="/compliance", tags=["合规质检管理"])
 class ComplianceCheckRequest(BaseModel):
     title: str
     content: str
-    target_platform: Optional[str] = "amazon"
+    target_platform: Channel = "amazon"
 
 
 class CopyReviewRequest(BaseModel):
@@ -111,4 +112,4 @@ async def run_compliance_check(
     from app.services.provider_runtime import provider_scope
     async with provider_scope(user_tenant["tenant_id"], db, kinds=("llm",), user_id=user_tenant["user_id"]):
         result = await ComplianceService.run_realtime_check(req.title, req.content, req.target_platform)
-    return {"code": 200, "data": result, "message": "合规检测完毕"}
+    return {"code": 200, "data": {**result, "platform": req.target_platform}, "message": "合规检测完毕"}

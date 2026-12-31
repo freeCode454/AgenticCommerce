@@ -172,7 +172,7 @@ function viewRecord(record: OperationLog) {
     :loading="list.loading"
     :has-more="list.hasMore"
   />
-  <AppDialog v-model="open" title="操作详情" drawer>
+  <AppDialog v-model="open" title="操作详情" detail="clock">
     <template v-if="selected">
       <dl class="details-list">
         <div>

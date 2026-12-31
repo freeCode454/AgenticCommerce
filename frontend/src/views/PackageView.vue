@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import client from '@/api/client'
 import { useCollection } from '@/composables/useCollection'
 import { useUiStore } from '@/stores/ui'
-import { dateText, errorMessage, fullCopy, safeUrl } from '@/utils/format'
+import { dateText, errorMessage, fullCopy, safeUrl, platformText } from '@/utils/format'
 import type { ApiResponse, PackageItem, DeliveryManifest } from '@/types'
 import PageHeading from '@/components/ui/PageHeading.vue'
 import PageState from '@/components/ui/PageState.vue'
@@ -86,7 +86,7 @@ async function view(id: string) {
             <td data-label="商品">
               <strong>{{ item.sku_name || '未命名商品' }}</strong>
               <span v-if="item.is_selected" class="tag">团队当前版本</span>
-              <small>{{ item.sku_code }}</small>
+              <small>{{ item.sku_code }} · {{ platformText(item.platform || 'amazon') }}</small>
             </td>
             <td data-label="关联任务">
               <RouterLink class="text-button" :to="`/workbench/${item.task_id}`">
@@ -114,7 +114,8 @@ async function view(id: string) {
     :has-more="list.hasMore"
     unknown-total
   />
-  <AppDialog v-model="open" title="交付清单" drawer>
+  <AppDialog v-model="open" title="交付清单" detail="download">
+    <template v-if="manifest" #eyebrow><span class="subtle">{{ platformText(manifest.platform || 'amazon') }} · 英文</span></template>
     <PageState :loading="loading" :error="failure" @retry="view(selected)">
       <template v-if="manifest">
         <div class="row between wrap">

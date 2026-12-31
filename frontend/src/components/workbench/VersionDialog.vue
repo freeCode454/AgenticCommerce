@@ -6,7 +6,7 @@ import { revisionLabels } from '@/config/workflow'
 import { useUiStore } from '@/stores/ui'
 import type { ApiResponse, Asset, Task } from '@/types'
 import { createSubmissionKey } from '@/utils/submissionKey'
-import { errorMessage } from '@/utils/format'
+import { errorMessage, platformText } from '@/utils/format'
 import {
   copyFields, copyRow, mediaFields, mediaOf, mediaDifference, versionName, versionLabel, versionStatus,
   type VersionList, type VersionItem, type ContentVersion,
@@ -27,14 +27,16 @@ const loading = ref(true), paging = ref(false), busy = ref(false)
 const error = ref(''), actionError = ref(''), preview = ref<Asset>()
 const group = ref<'copy' | 'media'>('copy'), onlyChanged = ref(false)
 const candidate = computed(() => compared.value.at(-1))
-const chosen = computed(() => !!candidate.value && !candidate.value.reason && catalog.value?.selected_task_id === candidate.value.task_id)
+const chosen = computed(() => !!candidate.value && picked(candidate.value))
 const options = computed(() => {
   const combined = [...(catalog.value?.items || []), ...(catalog.value?.pinned || [])]
   return [...new Map(combined.map(item => [item.id, item])).values()]
 })
 const rows = computed(() => copyFields.map(key => copyRow(compared.value, key)))
 const changes = computed(() => rows.value.filter(row => row.changed).length)
-const picked = (item: VersionItem) => !item.reason && item.task_id === catalog.value?.selected_task_id
+const picked = (item: VersionItem) => !item.reason && item.task_id === (
+  catalog.value?.selected_tasks ? catalog.value.selected_tasks[item.platform || 'amazon'] : catalog.value?.selected_task_id
+)
 const name = (item: VersionItem) => (picked(item) ? '已采用 · ' : '') + versionLabel(item)
 let listController: AbortController | undefined, contentController: AbortController | undefined
 let disposed = false
@@ -74,7 +76,8 @@ async function fetchList(more = false) {
       const current = 't_' + props.task.id
       const source = list.source_version_id || props.task.config?.restored_from?.version_id || 't_' + props.task.config?.revision?.source_task_id
       candidateId.value = ids.includes(current) ? current : ids[0]
-      referenceId.value = [source, 't_' + list.selected_task_id, ...ids]
+      const sameChannel = options.value.filter(item => (item.platform || 'amazon') === (props.task.config?.platform || 'amazon')).map(item => item.id)
+      referenceId.value = [source, 't_' + list.selected_task_id, ...sameChannel, ...ids]
         .find(id => ids.includes(id) && id !== candidateId.value) || ''
       await compare()
     }
@@ -124,7 +127,7 @@ async function act(action: 'restore' | 'select' | 'clear') {
   if (!item || !list || busy.value || loading.value || paging.value || error.value || !props.canManage) return
   const messages = {
     restore: ['恢复为独立副本', '将复制文案和四份归档素材，保留原任务与团队当前版本。恢复免费，交付前需要重新审核。', '确认恢复'],
-    select: ['设为团队当前版本', '同事会在商品、任务和交付中心看到标记。已采用的内容受保护，修改前须先恢复副本或取消采用。', '确认采用'],
+    select: ['设为团队当前版本', '只更新该平台的团队版本。已采用的文案和素材受保护，其他平台不受影响。', '确认采用'],
     clear: ['取消采用', '移除团队当前版本标记，保留全部内容与审核记录。', '确认取消采用'],
   }
   const [title, message, label] = messages[action]
@@ -198,11 +201,11 @@ onMounted(() => void fetchList())
         <div class="pair headings">
           <div v-for="(item, i) in compared" :key="item.id" :class="{ active: candidate === item }">
             <div class="row wrap">
-              <strong>{{ candidate === item ? '选中' : '对照' }} · {{ versionName(item) }}</strong>
+              <strong>{{ candidate === item ? '选中' : '对照' }} · {{ platformText(item.platform || 'amazon') }}</strong>
               <span v-if="picked(item)" class="tag">团队当前版本</span>
             </div>
             <div class="row wrap meta">
-              <span>{{ versionStatus(item) }}</span>
+              <span>{{ versionName(item) }} · {{ versionStatus(item) }}</span>
               <span v-if="item.review && ['passed','rejected'].includes(item.review.status)">评分 {{ item.review.score }}</span>
               <button v-if="!item.reason && item.task_id !== task.id" class="text-button"
                 :aria-label="'打开' + (i ? '选中' : '对照') + '版本任务'" @click="viewTask(item)">打开任务</button>

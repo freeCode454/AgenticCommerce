@@ -49,6 +49,7 @@ export interface WorkspaceResults {
   }[]
 }
 export interface Sku {
+  selected_tasks?: Record<string, string>
   selected_task_id?: string | null
   selection_version?: number
   assignee_ids?: string[]
@@ -106,6 +107,7 @@ export interface Asset {
   create_time?: string
 }
 export interface CopyContent {
+  platform?: string
   is_selected?: boolean
   assignee_ids?: string[]
   id?: string
@@ -128,6 +130,7 @@ export interface HumanReview {
   note?: string | null
 }
 export interface Report {
+  platform?: string
   id?: string
   task_id?: string
   sku_name?: string
@@ -226,6 +229,7 @@ export interface KnowledgeDetail extends KnowledgeDoc {
   chunks: { id: string; index: number; content: string }[]
 }
 export interface PackageItem {
+  platform?: string
   is_selected?: boolean
   task_id: string
   sku_name: string
@@ -234,6 +238,7 @@ export interface PackageItem {
   create_time?: string
 }
 export interface DeliveryManifest {
+  platform?: string
   task_id: string
   sku_id: string
   copywriting: CopyContent

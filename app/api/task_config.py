@@ -1,12 +1,13 @@
 """Bounded generation inputs shared by task and batch endpoints."""
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
+from app.core.channels import Channel
 
 
 class TaskConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     language: Literal["en"] = "en"
-    platform: Literal["amazon"] = "amazon"
+    platform: Channel = "amazon"
     media_type: Literal["both"] = "both"
     model_llm: Literal["qwen"] = "qwen"
     model_image: Literal["wanx"] = "wanx"

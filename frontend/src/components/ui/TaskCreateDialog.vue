@@ -9,7 +9,10 @@ import AppDialog from './AppDialog.vue'
 import AppIcon from './AppIcon.vue'
 import GenerationModels from './GenerationModels.vue'
 import SkuPicker from './SkuPicker.vue'
-const props = defineProps<{ modelValue: boolean; sku?: Sku }>()
+import ChannelPicker from './ChannelPicker.vue'
+import type { Channel } from '@/config/channels'
+const props = defineProps<{ modelValue: boolean; sku?: Sku; initialPlatform?: Channel }>()
+const platform = ref<Channel>(props.initialPlatform || 'amazon')
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   created: [id: string]
@@ -39,7 +42,7 @@ async function submit() {
       sku_id: selected.value[0].id,
       config: {
         language: 'en',
-        platform: 'amazon',
+        platform: platform.value,
         media_type: 'both',
         max_retries: retries.value,
       },
@@ -71,11 +74,7 @@ async function submit() {
         <span class="field-label">选择商品</span>
         <SkuPicker v-model="selected" :busy="busy" />
       </div>
-      <div class="form-grid">
-        <div class="field">
-          <span class="field-label">目标平台</span>
-          <span class="platform-fixed"><AppIcon name="globe" :size="17" /> Amazon · 英文</span>
-        </div>
+      <ChannelPicker v-model="platform" :busy="busy">
         <div class="field">
           <label for="task-retries">审核未通过时的重试上限</label>
           <select id="task-retries" v-model.number="retries" class="select" :disabled="busy">
@@ -84,12 +83,8 @@ async function submit() {
             <option :value="2">最多 2 次</option>
           </select>
         </div>
-      </div>
+      </ChannelPicker>
       <GenerationModels v-if="modelValue" />
-      <p class="disabled-option">
-        <AppIcon name="lock" :size="17" />
-        首次生成使用 Amazon 完整流程。素材归档后，可在工作台单独重做文案、图片或视频。
-      </p>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     </form>
     <template #footer>

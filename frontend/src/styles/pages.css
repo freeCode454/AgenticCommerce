@@ -407,7 +407,7 @@
   padding: 3px;
   scrollbar-width: thin;
 }
-.platform-fixed, .chosen-products button {
+.chosen-products button {
   background: var(--surface-blue);
   border-radius: var(--radius-sm);
   display: flex;
@@ -416,7 +416,6 @@
   min-height: 40px;
   padding: 7px 12px;
 }
-.platform-fixed { border: 1px solid var(--border); }
 .chosen-products {
   display: flex;
   gap: 6px;

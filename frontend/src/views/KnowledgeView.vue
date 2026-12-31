@@ -14,7 +14,7 @@ import StatusBadge from '@/components/ui/StatusBadge.vue'
 const ui = useUiStore(),
   list = useCollection<KnowledgeDoc>('/knowledge/docs', 10, { category: '' }),
   open = ref(false),
-  drawer = ref(false),
+  detailOpen = ref(false),
   busy = ref(false),
   failure = ref(''),
   docLoading = ref(false),
@@ -72,7 +72,7 @@ async function view(id: string) {
   const seq = ++sequence
   selectedId.value = id
   selected.value = null
-  drawer.value = true
+  detailOpen.value = true
   docLoading.value = true
   docError.value = ''
   try {
@@ -271,7 +271,7 @@ async function search() {
       </button>
     </template>
   </AppDialog>
-  <AppDialog v-model="drawer" title="知识文档详情" drawer>
+  <AppDialog v-model="detailOpen" title="知识文档详情" detail="book">
     <PageState :loading="docLoading" :error="docError" @retry="view(selectedId)">
       <template v-if="selected">
         <h2 class="content-title">{{ selected.name }}</h2>

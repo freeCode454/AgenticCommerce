@@ -11,6 +11,7 @@ from app.agent.recorder import record_node_execution
 from app.clients.postgres import AsyncSessionLocal
 from app.clients.provider_factory import ProviderFactory
 from app.core.generation import product_context
+from app.core.channels import CHANNELS, channel
 from app.prompt.templates import load_prompt_template
 from app.repositories.knowledge_repo import KnowledgeRepository
 
@@ -52,13 +53,16 @@ async def requirement_analyzer_node(state: AgentState) -> dict:
             "chunk_index": chunk.chunk_index,
             "content": chunk.content,
         })
+    platform = channel(state.get("config"))
     prompt_human = json.dumps({
+        "target_platform": platform,
         "product_facts": {key: sku_data[key] for key in ("name", "category", "specs", "description")},
         "knowledge": references,
     }, ensure_ascii=False)
     system_prompt = load_prompt_template("requirement_analyzer") or (
-        "根据 product_facts 输出中文需求分析，包含受众、卖点、英文关键词和 Amazon 刊登建议。"
+        "根据 product_facts 输出中文需求分析，包含受众、卖点、英文关键词和目标平台刊登建议。"
     )
+    system_prompt += CHANNELS[platform].instructions()
     if not references:
         system_prompt += "\n本次没有提供企业知识片段。禁止声称检索到或引用了品牌资料、平台规则或企业规范。"
     messages = [

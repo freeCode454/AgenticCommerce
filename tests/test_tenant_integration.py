@@ -161,7 +161,7 @@ async def test_unimplemented_listing_is_not_written_and_legacy_record_is_local(c
     assert record["listing_data"] == {"title": "Old listing"}
 
 
-@pytest.mark.parametrize("config", [{"platform": "shopify"}, {"language": "zh"}, {"media_type": "image"}])
+@pytest.mark.parametrize("config", [{"platform": "unsupported"}, {"language": "zh"}, {"media_type": "image"}])
 async def test_task_rejects_unsupported_generation_config(context, config):
     response = await context["client"].post("/api/v1/tasks", json={"sku_id": context["sku_a"], "config": config})
     assert response.status_code == 422
@@ -246,6 +246,7 @@ async def test_zip_requires_current_review_and_archived_round(context, monkeypat
             "video/product_showcase.mp4",
         }
         assert json.loads(bundle.read("copy.json"))["title"] == "Approved copy"
+        assert json.loads(bundle.read("copy.json"))["platform"] == "amazon"
         assert bundle.read("image/main.png") == b"fixture-main"
         audit = json.loads(bundle.read("review.json"))
         assert audit["passed"] == 1 and audit["human_review"]["decision"] == "approved"
@@ -333,7 +334,8 @@ async def test_copy_only_review_reuses_media_and_discards_superseded_result(prov
         assert "已驳回" in manifest["download_block_reason"]
         assert (await client.put(f"/api/v1/copies/{copy.id}", json={"title": "Edited title"})).status_code == 200
 
-    async def evaluate(title, content, *, facts):
+    async def evaluate(title, content, *, target_platform, facts):
+        assert target_platform == "amazon"
         assert title == ("Original copy" if legacy_error else "Edited title")
         assert "Product description" in content and facts["name"] == "A"
         if edit_during_review:
