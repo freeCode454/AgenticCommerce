@@ -17,6 +17,7 @@ import PageState from '@/components/ui/PageState.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import NodeDetail from '@/components/workbench/NodeDetail.vue'
 import RevisionDialog from '@/components/workbench/RevisionDialog.vue'
+import VersionDialog from '@/components/workbench/VersionDialog.vue'
 import { elapsedText, displayStatus, effectiveRecord, nodeAttempts, remoteStatuses, statusText, videoDuration } from '@/utils/nodeTrace'
 import MediaPreview from '@/components/ui/MediaPreview.vue'
 import ReviewResult from '@/components/ui/ReviewResult.vue'
@@ -40,7 +41,9 @@ const preview = ref<Asset | null>(null)
 const user = useUserStore()
 const canManage = computed(() => user.canManage(detail.value?.task))
 const revision = computed(() => detail.value?.task.config?.revision)
-const steps = computed(() => taskSteps(revision.value?.target))
+const restored = computed(() => detail.value?.task.config?.restored_from)
+const steps = computed(() => taskSteps(revision.value?.target, !!restored.value))
+const comparing = ref(false)
 const revising = ref(false)
 const tab = ref('copy'),
   drawer = ref(false),
@@ -90,6 +93,7 @@ const stages = computed(() => steps.value.map((step) => {
 }))
 const completed = computed(() => stages.value.filter((step) => step.status === 'success').length)
 watch(taskId, () => {
+  comparing.value = false
   drawer.value = false
   selected.value = ''
 })
@@ -102,7 +106,7 @@ async function retry() {
   if (
     !(await ui.confirm(
       '重新执行这个任务',
-      '将按你当前选用的模型重新生成，未单独设置的用途沿用企业默认。可能覆盖手工编辑的文案，并再次产生模型费用。',
+      '本次会先留存已有文案，再按你当前选用的模型重新生成。未单独设置的用途沿用企业默认，可能再次产生模型费用。',
       '重新生成',
     ))
   )
@@ -182,6 +186,8 @@ function openNode(key: string) {
           <StatusBadge :status="detail.task.status" />
           <span class="code-pill">{{ detail.task.sku_code || detail.task.id }}</span>
           <span v-if="revision" class="tag">局部重做 · {{ revisionLabels[revision.target] }}</span>
+          <span v-if="restored" class="tag">历史副本</span>
+          <span v-if="detail.task.is_selected" class="tag">团队当前版本</span>
           <span class="subtle">创建于 {{ dateText(detail.task.create_time) }}</span>
         </div>
         <div class="row wrap">
@@ -199,6 +205,8 @@ function openNode(key: string) {
           <button v-if="!error" class="icon-button" aria-label="刷新任务" :disabled="refreshing" @click="refresh">
             <AppIcon name="refresh" :size="17" />
           </button>
+          <button v-if="detail.task.sku_id" type="button" class="btn btn-secondary btn-sm"
+            aria-haspopup="dialog" @click="comparing = true"><AppIcon name="layers" :size="16" />版本对比</button>
           <button v-if="canManage && running" class="btn btn-secondary btn-sm" :disabled="canceling" @click="cancel">
             {{ canceling ? '正在取消…' : '取消任务' }}
           </button>
@@ -207,7 +215,7 @@ function openNode(key: string) {
             <AppIcon name="spark" :size="16" />局部重做
           </button>
           <button
-            v-if="canManage && !revision && ((['failed', 'canceled'].includes(detail.task.status) && !canRecoverReview) || reviewReport?.human_review?.decision === 'rejected'
+            v-if="canManage && !revision && !restored && ((['failed', 'canceled'].includes(detail.task.status) && !canRecoverReview) || reviewReport?.human_review?.decision === 'rejected'
               || (detail.task.status === 'review_required' && !detail.review_media_complete))"
             class="btn btn-secondary btn-sm"
             :disabled="retrying || canceling"
@@ -217,6 +225,12 @@ function openNode(key: string) {
             {{ detail.revision_options?.targets.length ? '全部重新生成' : '重新生成' }}
           </button>
         </div>
+      </div>
+      <div v-if="restored" class="notice">
+        <AppIcon name="info" />
+        <span>此副本沿用历史文案和素材，来源任务已保留。恢复时未调用模型。</span>
+        <button v-if="detail.task.status === 'review_required' && tab !== 'review'" class="text-button" @click="tab = 'review'">前往审核</button>
+        <RouterLink :to="'/workbench/' + restored.task_id" class="text-button">查看来源任务</RouterLink>
       </div>
       <div v-if="revision" class="notice">
         <AppIcon name="info" />
@@ -241,7 +255,7 @@ function openNode(key: string) {
         </span>
         <button v-if="canRecoverReview && tab !== 'review'" class="text-button" @click="tab = 'review'">前往审核</button>
       </div>
-      <div v-if="detail.task.status === 'review_required' && tab !== 'review'" class="notice notice-warning">
+      <div v-if="detail.task.status === 'review_required' && tab !== 'review' && !restored" class="notice notice-warning">
         <AppIcon name="info" />
         <span>文案待重新审核。可以在审核标签重审文案并复用本轮素材。</span>
         <button class="text-button" @click="tab = 'review'">前往审核</button>
@@ -368,7 +382,8 @@ function openNode(key: string) {
                     {{ word }}
                   </span>
                 </div>
-                <RouterLink v-if="canManage" :to="`/copies?task_id=${taskId}`" class="btn btn-secondary spaced">
+                <p v-if="canManage && detail.task.is_selected" class="subtle spaced">已采用的版本受保护。可在版本对比中恢复为副本，再编辑文案。</p>
+                <RouterLink v-else-if="canManage" :to="`/copies?task_id=${taskId}`" class="btn btn-secondary spaced">
                   <AppIcon name="edit" :size="16" />
                   到文案库编辑
                 </RouterLink>
@@ -429,8 +444,8 @@ function openNode(key: string) {
               <PageState
                 v-else
                 empty
-                title="审核报告尚未生成"
-                description="审核节点执行后，会显示真实评分及改进建议。"
+                :title="restored ? '副本待重新审核' : '审核报告尚未生成'"
+                :description="restored ? '副本不沿用原审核结论。请先核对内容，再发起文案审核。' : '审核节点执行后，会显示真实评分及改进建议。'"
                 icon="shield"
               />
               <DeliveryReviewActions v-if="canManage" :key="detail.task.id" :detail="detail" @changed="refresh" />
@@ -450,6 +465,8 @@ function openNode(key: string) {
   </PageState>
   <AssetPreviewDialog v-if="preview" :selected="preview" @close="preview = null" />
   <RevisionDialog v-if="detail && canManage" :key="detail.task.id" v-model="revising" :detail="detail" :tab="tab" />
+  <VersionDialog v-if="detail && comparing" :task="detail.task" :can-manage="canManage"
+    @close="comparing = false" @changed="refresh" />
   <NodeDetail v-if="detail" v-model="drawer" v-model:selected="selected"
     :detail="detail" :nodes="nodes" :refreshing="refreshing" :error="error" @refresh="refresh" @preview="previewAsset" />
 </template>

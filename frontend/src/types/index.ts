@@ -49,6 +49,8 @@ export interface WorkspaceResults {
   }[]
 }
 export interface Sku {
+  selected_task_id?: string | null
+  selection_version?: number
   assignee_ids?: string[]
   assignees?: Pick<Member, 'id' | 'name'>[]
   latest_task?: { id: string; status: string; total: number }
@@ -63,6 +65,7 @@ export interface Sku {
 }
 export type RevisionTarget = 'copy' | 'title' | 'bullets' | 'description' | 'keywords' | 'main' | 'scene' | 'detail' | 'video'
 export interface GenerationConfig {
+  restored_from?: { version_id: string; task_id: string }
   language: string
   platform: string
   media_type: 'both'
@@ -70,6 +73,7 @@ export interface GenerationConfig {
   revision?: { source_task_id: string; source_execution_id: string; target: RevisionTarget }
 }
 export interface Task {
+  is_selected?: boolean
   assignee_ids?: string[]
   next_poll_at?: string
   execution_id?: string
@@ -102,6 +106,7 @@ export interface Asset {
   create_time?: string
 }
 export interface CopyContent {
+  is_selected?: boolean
   assignee_ids?: string[]
   id?: string
   task_id?: string
@@ -221,6 +226,7 @@ export interface KnowledgeDetail extends KnowledgeDoc {
   chunks: { id: string; index: number; content: string }[]
 }
 export interface PackageItem {
+  is_selected?: boolean
   task_id: string
   sku_name: string
   sku_code: string

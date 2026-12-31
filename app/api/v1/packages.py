@@ -47,10 +47,11 @@ async def list_packages(
 
     items = []
     for t in tasks:
-        sku_res = await db.execute(select(Sku.name, Sku.code).where(Sku.id == t.sku_id, Sku.tenant_id == tenant_id, Sku.is_deleted == 0))
+        sku_res = await db.execute(select(Sku.name, Sku.code, Sku.selected_task_id).where(Sku.id == t.sku_id, Sku.tenant_id == tenant_id, Sku.is_deleted == 0))
         sku_info = sku_res.first()
         items.append({
             "task_id": t.id,
+            "is_selected": bool(sku_info and sku_info.selected_task_id == t.id),
             "sku_id": t.sku_id,
             "sku_name": sku_info[0] if sku_info else "",
             "sku_code": sku_info[1] if sku_info else "",

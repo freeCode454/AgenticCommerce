@@ -27,8 +27,10 @@ from app.models import (
     Asset,
     Batch,
     ComplianceReport,
+    ContentHistory,
     Copy,
     ProviderJob,
+    OperationLog,
     Sku,
     Task,
     TaskExecution,
@@ -92,6 +94,8 @@ async def queue_db(monkeypatch):
         async with sessions() as session:
             for tenant_id in (a, b):
                 for model in (
+                    ContentHistory,
+                    OperationLog,
                     TaskNodeRun,
                     ProviderJob,
                     Copy,

@@ -85,6 +85,7 @@ async function view(id: string) {
           <tr v-for="item in list.items" :key="item.task_id">
             <td data-label="商品">
               <strong>{{ item.sku_name || '未命名商品' }}</strong>
+              <span v-if="item.is_selected" class="tag">团队当前版本</span>
               <small>{{ item.sku_code }}</small>
             </td>
             <td data-label="关联任务">

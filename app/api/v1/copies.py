@@ -64,7 +64,7 @@ async def update_copy(
     await require_product_for(db, user_tenant, Copy, copy_id)
     svc = CopyService(db)
     try:
-        result_id = await svc.update_copy(user_tenant["tenant_id"], copy_id, req.model_dump())
+        result_id = await svc.update_copy(user_tenant["tenant_id"], copy_id, req.model_dump(), user_tenant["user_id"])
     except TaskConflictError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ValueError as e:

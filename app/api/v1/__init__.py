@@ -11,6 +11,7 @@ from .skus import router as skus_router
 from .batches import router as batches_router
 from .tasks import router as tasks_router
 from .copies import router as copies_router
+from .content_versions import router as content_versions_router
 from .assets import router as assets_router
 from .compliance import router as compliance_router
 from .packages import router as packages_router
@@ -29,6 +30,7 @@ api_v1_router.include_router(skus_router)
 api_v1_router.include_router(batches_router)
 api_v1_router.include_router(tasks_router)
 api_v1_router.include_router(copies_router)
+api_v1_router.include_router(content_versions_router)
 api_v1_router.include_router(assets_router)
 api_v1_router.include_router(compliance_router)
 api_v1_router.include_router(packages_router)

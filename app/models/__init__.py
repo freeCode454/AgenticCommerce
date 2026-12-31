@@ -13,6 +13,7 @@ from .task_execution import TaskExecution
 from .provider_job import ProviderJob
 from .task_node_run import TaskNodeRun
 from .copy import Copy
+from .content_history import ContentHistory
 from .asset import Asset
 from .compliance import ComplianceReport
 from .log import OperationLog
@@ -33,6 +34,7 @@ __all__ = [
     "ProviderJob",
     "TaskNodeRun",
     "Copy",
+    "ContentHistory",
     "Asset",
     "ComplianceReport",
     "OperationLog",

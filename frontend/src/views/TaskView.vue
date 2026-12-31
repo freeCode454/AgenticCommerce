@@ -115,6 +115,7 @@ watch(filters, (params, old) => {
             <tr v-for="task in list.items" :key="task.id">
               <td data-label="商品 / 任务" class="table-main">
                 <strong>{{ task.sku_name || '未命名商品' }}</strong>
+                <span v-if="task.is_selected" class="tag">团队当前版本</span>
                 <small>{{ task.sku_code || task.sku_id }}</small>
                 <details class="task-id">
                   <summary>任务 ID</summary>
@@ -123,7 +124,8 @@ watch(filters, (params, old) => {
               </td>
               <td data-label="平台与内容">
                 <span class="platform-tag">{{ platformText(task.config?.platform) }}</span>
-                <p v-if="task.config?.revision" class="subtle">局部重做 · {{ revisionLabels[task.config.revision.target] }}</p>
+                <p v-if="task.config?.restored_from" class="subtle">历史副本</p>
+                <p v-else-if="task.config?.revision" class="subtle">局部重做 · {{ revisionLabels[task.config.revision.target] }}</p>
                 <p v-else class="subtle">英文文案 · 图片 · 视频</p>
               </td>
               <td data-label="执行进度">

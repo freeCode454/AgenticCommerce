@@ -28,6 +28,7 @@ class SkuCreateRequest(BaseModel):
     images: List[str] = []
 
 class SkuUpdateRequest(BaseModel):
+    clear_selection_version: int | None = Field(default=None, ge=0, strict=True)
     name: Optional[ProductName] = None
     category: Optional[ShortText] = None
     specs: Optional[Dict[str, Any]] = None
@@ -142,7 +143,10 @@ async def update_sku(
     await require_products(db, user_tenant, [sku_id], exclusive=True)
     svc = SkuService(db)
     try:
-        result_id = await svc.update_sku(user_tenant["tenant_id"], sku_id, req.model_dump())
+        result_id = await svc.update_sku(
+            user_tenant["tenant_id"], sku_id, req.model_dump(exclude={"clear_selection_version"}),
+            clear_selection_version=req.clear_selection_version, user_id=user_tenant["user_id"],
+        )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     return {"code": 200, "data": {"id": result_id}, "message": "更新成功"}

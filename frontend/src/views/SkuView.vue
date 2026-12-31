@@ -179,10 +179,28 @@ async function save() {
       specs: values,
       images,
     }
-    if (editing.value) await client.put(`/skus/${editing.value.id}`, payload)
-    else await client.post('/skus', { ...payload, code: form.value.code.trim() })
+    const sku = editing.value
+    if (sku) {
+      const hasChanges = payload.name !== sku.name || payload.category !== sku.category ||
+        payload.description !== (sku.description || '') || JSON.stringify(images) !== JSON.stringify(sku.images || []) ||
+        Object.keys(values).length !== Object.keys(sku.specs || {}).length ||
+        Object.entries(values).some(([k, v]) => v !== String(sku.specs?.[k] ?? ''))
+      if (!hasChanges) {
+        showForm.value = false
+        return
+      }
+      if (sku.selected_task_id && !await ui.confirm(
+        '更新商品并取消采用',
+        '商品资料将发生变化，团队当前版本标记会一并移除。旧内容和审核记录都会保留。',
+        '确认更新',
+      )) return
+      await client.put(`/skus/${sku.id}`, {
+        ...payload,
+        clear_selection_version: sku.selected_task_id ? sku.selection_version : undefined,
+      })
+    } else await client.post('/skus', { ...payload, code: form.value.code.trim() })
     showForm.value = false
-    ui.notify(editing.value ? '商品资料已更新' : '商品资料已保存')
+    ui.notify(sku?.selected_task_id ? '商品资料已更新，已取消采用旧版本' : sku ? '商品资料已更新' : '商品资料已保存')
     await list.reload(!editing.value)
   } catch (cause) {
     formError.value = errorMessage(cause, '保存失败，请检查商品编码。')
@@ -284,7 +302,8 @@ function create(sku: Sku) {
               <button v-if="user.userInfo?.role === 'admin'" class="text-button" :aria-label="'分配负责人 ' + sku.name" @click="assignment = sku">分配</button>
             </div>
             <div v-if="sku.latest_task" class="product-team">
-              <RouterLink class="text-button" :to="'/workbench/' + sku.latest_task.id">最近任务 <StatusBadge :status="sku.latest_task.status" /></RouterLink>
+              <RouterLink v-if="sku.selected_task_id" class="text-button" :to="'/workbench/' + sku.selected_task_id">团队当前版本 <AppIcon name="arrow-right" :size="15" /></RouterLink>
+              <RouterLink v-else class="text-button" :to="'/workbench/' + sku.latest_task.id">最近任务 <StatusBadge :status="sku.latest_task.status" /></RouterLink>
               <RouterLink v-if="sku.latest_task.total > 1" class="text-button" :to="{ path: '/tasks', query: { sku_id: sku.id } }">全部 {{ sku.latest_task.total }} 次</RouterLink>
             </div>
             <div v-else class="product-team no-tasks">尚未生成内容</div>

@@ -23,6 +23,7 @@ from app.models.task_node_run import TaskNodeRun
 from app.core.provider_context import ProviderSnapshot
 from app.core.node_logs import log_value
 from app.services.base import BaseService
+from app.services.content_versions import preserve_version
 from app.services.task_revision import revision_options
 from app.services.task_queue import (
     TaskConflictError,
@@ -73,6 +74,7 @@ class TaskService(BaseService):
             sku_info = products.get(t.sku_id)
             result.append({
                 "id": t.id, "sku_id": t.sku_id,
+                "is_selected": bool(sku_info and sku_info.selected_task_id == t.id),
                 "sku_code": sku_info.code if sku_info else "",
                 "sku_name": sku_info.name if sku_info else "",
                 "assignee_ids": sku_info.assignee_ids if sku_info else [],
@@ -146,6 +148,7 @@ class TaskService(BaseService):
         return {
             "task": {
                 "id": task.id, "sku_id": task.sku_id,
+                "is_selected": bool(sku_obj and sku_obj.selected_task_id == task.id),
                 "sku_name": sku_obj.name if sku_obj else "",
                 "assignee_ids": sku_obj.assignee_ids if sku_obj else [],
                 "sku_code": sku_obj.code if sku_obj else "",
@@ -218,8 +221,8 @@ class TaskService(BaseService):
         task = res.scalar_one_or_none()
         if not task:
             raise ValueError("任务不存在")
-        if (task.config or {}).get("revision"):
-            raise TaskConflictError("局部重做不会覆盖原版本。请在工作台选择重做内容，或返回原任务重试。")
+        if (task.config or {}).get("revision") or (task.config or {}).get("restored_from"):
+            raise TaskConflictError("独立版本不能直接覆盖。请在工作台选择重做内容，或返回原任务重试。")
         if request_key is not None:
             if not request_key.strip() or len(request_key) > 128:
                 raise TaskConflictError("Idempotency-Key 必须为 1–128 个字符")
@@ -244,6 +247,7 @@ class TaskService(BaseService):
             TaskConfig.model_validate(task.config or {})
         except ValidationError as error:
             raise TaskConflictError("旧任务的生成配置不再支持，请新建英文 Amazon 完整生成任务。") from error
+        await preserve_version(self.session, task, "rerun", user_id)
         enqueue(self.session, task, user_id, request_key=request_key, providers=providers)
         await refresh_batch(self.session, tenant_id, task.batch_id)
         await self.session.commit()

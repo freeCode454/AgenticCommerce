@@ -42,6 +42,13 @@ def copy_fields(copy: Copy) -> dict:
     return {key: getattr(copy, key) for key in CopyDraft.model_fields}
 
 
+def matches_product(state: dict, sku: Sku) -> bool:
+    facts = state.get("sku_data")
+    return bool(isinstance(facts, dict) and facts.get("name") and all(
+        facts.get(k) == getattr(sku, k) for k in ("code", "name", "category", "specs", "description", "images")
+    ))
+
+
 def slot(asset: Asset) -> str | None:
     if asset.type == "image" and asset.sub_type in IMAGES:
         return asset.sub_type
@@ -80,25 +87,10 @@ def revision_options(
         return None
     if state.get("retry_count", 0) != task.retry_count:
         return None
-    facts = state.get("sku_data") or {}
-    if (
-        not isinstance(facts, dict)
-        or not facts.get("name")
-        or any(
-            facts.get(k) != getattr(sku, k)
-            for k in (
-                "code",
-                "name",
-                "category",
-                "specs",
-                "description",
-                "images",
-            )
-        )
-    ):
+    if not matches_product(state, sku):
         return {"targets": [], "reason": "商品资料已变化，请按最新资料创建完整任务。"}
     try:
-        TaskConfig.model_validate({k: v for k, v in (task.config or {}).items() if k != "revision"})
+        TaskConfig.model_validate({k: v for k, v in (task.config or {}).items() if k not in {"revision", "restored_from"}})
         VisualPlan.model_validate(state.get("generation_prompts"))
     except ValidationError:
         return None
@@ -233,6 +225,28 @@ async def create_revision(
     fields = copy_fields(copy)
     if target not in COPY_TARGETS:
         db.add(Copy(**ownership, **fields, language="en", status="completed"))
+    reused = reuse_media(db, ownership, assets, target)
+    attempt.next_node = revision_node(target)
+    attempt.state_snapshot = {
+        **identity,
+        "config": config,
+        "sku_data": state["sku_data"],
+        "retry_count": 0,
+        "max_retries": 0,
+        "completed_steps": [],
+        "requirement_report": state.get("requirement_report") or {},
+        "generation_prompts": prompts,
+        "creative_plan": fields,
+        "revision_instruction": req.instruction,
+        "generated_images": [reused[key] for key in IMAGES if key in reused],
+        "generated_video": reused.get("video"),
+    }
+    result = {"task_id": task.id, "status": "pending"}
+    await db.commit()
+    return result
+
+
+def reuse_media(db: AsyncSession, ownership: dict, assets: list[Asset], target: str | None = None) -> dict:
     reused = {}
     for a in assets:
         key = slot(a)
@@ -254,21 +268,4 @@ async def create_revision(
             )
         )
         reused[key] = {"url": a.url, "type": a.type, "sub_type": a.sub_type, "is_mock": 0}
-    attempt.next_node = revision_node(target)
-    attempt.state_snapshot = {
-        **identity,
-        "config": config,
-        "sku_data": state["sku_data"],
-        "retry_count": 0,
-        "max_retries": 0,
-        "completed_steps": [],
-        "requirement_report": state.get("requirement_report") or {},
-        "generation_prompts": prompts,
-        "creative_plan": fields,
-        "revision_instruction": req.instruction,
-        "generated_images": [reused[key] for key in IMAGES if key in reused],
-        "generated_video": reused.get("video"),
-    }
-    result = {"task_id": task.id, "status": "pending"}
-    await db.commit()
-    return result
+    return reused

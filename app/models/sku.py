@@ -18,3 +18,5 @@ class Sku(Base, AuditMixin):
     specs: Mapped[dict] = mapped_column(JSON, default=dict)
     description: Mapped[str] = mapped_column(String(1024), nullable=True)
     images: Mapped[list] = mapped_column(JSON, default=list)
+    selected_task_id: Mapped[str | None] = mapped_column(String(32))
+    selection_version: Mapped[int] = mapped_column(default=0, server_default=text("0"))

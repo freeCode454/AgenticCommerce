@@ -8,7 +8,7 @@ from typing import Optional, Dict, Any, List
 from sqlalchemy import select, update, func
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
-from app.models import Task, User
+from app.models import OperationLog, Task, User
 from app.services.base import BaseService
 from app.models.sku import Sku
 
@@ -96,11 +96,23 @@ class SkuService(BaseService):
         sku = await self._get_or_404(tenant_id, sku_id)
         return (await self._with_team(tenant_id, [sku]))[0]
 
-    async def update_sku(self, tenant_id: str, sku_id: str, update_data: dict) -> str:
+    async def update_sku(
+        self, tenant_id: str, sku_id: str, update_data: dict, *,
+        clear_selection_version: int | None = None, user_id: str,
+    ) -> str:
         """更新 SKU 非空字段"""
-        await self._get_or_404(tenant_id, sku_id)
-        clean = {k: v for k, v in update_data.items() if v is not None}
+        sku = await self._get_or_404(tenant_id, sku_id)
+        clean = {k: v for k, v in update_data.items() if v is not None and getattr(sku, k) != v}
         if clean:
+            if sku.selected_task_id or clear_selection_version is not None:
+                if not sku.selected_task_id or sku.selection_version != clear_selection_version:
+                    raise HTTPException(409, "团队当前版本已变化，请刷新商品列表后重新确认。")
+                self.session.add(OperationLog(
+                    tenant_id=tenant_id, user_id=user_id, created_by=user_id,
+                    action="unselect_content", target_type="sku", target_id=sku.id,
+                    detail={"previous_task_id": sku.selected_task_id, "task_id": None, "reason": "sku_changed"},
+                ))
+                clean.update(selected_task_id=None, selection_version=sku.selection_version + 1)
             await self.session.execute(update(Sku).where(Sku.id == sku_id, Sku.tenant_id == tenant_id, Sku.is_deleted == 0).values(**clean))
             await self.session.commit()
         return sku_id
@@ -168,6 +180,8 @@ class SkuService(BaseService):
     def _to_dict(s: Sku) -> dict:
         return {
             "id": s.id, "code": s.code, "name": s.name, "category": s.category,
+            "selected_task_id": s.selected_task_id,
+            "selection_version": s.selection_version,
             "specs": s.specs, "description": s.description, "images": s.images,
             "create_time": s.create_time.isoformat() if s.create_time else None,
         }

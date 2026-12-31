@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 from app.core.deps import get_db, get_current_user_and_tenant
 from app.models.asset import Asset
 from app.services.asset_service import AssetService
+from app.services.task_queue import TaskConflictError
 from app.services.product_access import require_products, require_product_for
 from app.services.media_archive import MEDIA_EXTENSIONS, archive_metadata_valid, iter_object
 
@@ -115,5 +116,8 @@ async def delete_asset(
     """删除素材"""
     await require_product_for(db, user_tenant, Asset, asset_id)
     svc = AssetService(db)
-    result_id = await svc.delete_asset(user_tenant["tenant_id"], asset_id)
+    try:
+        result_id = await svc.delete_asset(user_tenant["tenant_id"], asset_id)
+    except TaskConflictError as error:
+        raise HTTPException(409, str(error)) from None
     return {"code": 200, "data": {"id": result_id}, "message": "删除成功"}

@@ -8,7 +8,10 @@ export const imageTargets: RevisionTarget[] = ['main', 'scene', 'detail']
 export function resultTab(target: RevisionTarget) {
   return target === 'video' ? 'videos' : imageTargets.includes(target) ? 'images' : 'copy'
 }
-export function taskSteps(target?: RevisionTarget) {
+export function taskSteps(target?: RevisionTarget, restored = false) {
+  if (restored) return steps.filter(step => step.key === 'quality_reviewer').map(step => ({
+    ...step, description: '历史副本沿用原内容。仅在主动发起文案复审后记录审核结果。',
+  }))
   if (!target) return steps
   const generation = { videos: 'video_generator', images: 'image_generator', copy: 'creative_planner' }[resultTab(target)]
   return steps.filter(step => step.key === generation || step.key === 'quality_reviewer')

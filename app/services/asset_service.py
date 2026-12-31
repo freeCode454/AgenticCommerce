@@ -10,6 +10,7 @@ from app.services.base import BaseService
 from app.models.asset import Asset
 from app.models.sku import Sku
 from app.models.task import Task
+from app.services.content_versions import guard_selected
 
 logger = logging.getLogger("asset_service")
 
@@ -84,6 +85,11 @@ class AssetService(BaseService):
         return asset.id
 
     async def delete_asset(self, tenant_id: str, asset_id: str) -> str:
+        task_id = await self.session.scalar(select(Asset.task_id).where(
+            Asset.id == asset_id, Asset.tenant_id == tenant_id, Asset.is_deleted == 0,
+        ))
+        if task_id:
+            await guard_selected(self.session, tenant_id, task_id)
         await self.session.execute(
             update(Asset).where(Asset.id == asset_id, Asset.tenant_id == tenant_id).values(is_deleted=1)
         )
