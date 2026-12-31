@@ -10,10 +10,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.task_config import TaskConfig
+from app.api.task_config import RevisionRequest, TaskConfig
 from app.core.deps import get_current_user_and_tenant, get_db
 from app.services.task_queue import TaskConflictError
 from app.services.task_service import TaskService
+from app.services.task_revision import create_revision
 from app.models import Task
 from app.services.product_access import require_product_for, require_products
 from app.services.provider_runtime import check_generation_models
@@ -102,6 +103,24 @@ async def get_task_node_runs(
     svc = TaskService(db)
     items = await svc.get_node_runs(user_tenant["tenant_id"], task_id)
     return {"code": 200, "data": {"items": items, "count": len(items)}, "message": "获取成功"}
+
+
+@router.post("/{task_id}/revisions")
+async def revise_task(
+    task_id: str,
+    req: RevisionRequest,
+    request_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
+    db: AsyncSession = Depends(get_db),
+    user_tenant: dict = Depends(get_current_user_and_tenant),
+):
+    await require_product_for(db, user_tenant, Task, task_id)
+    try:
+        result = await create_revision(db, user_tenant["tenant_id"], user_tenant["user_id"], task_id, req, request_key)
+    except TaskConflictError as error:
+        raise HTTPException(409, str(error)) from None
+    except LookupError:
+        raise HTTPException(404, "原任务不存在。") from None
+    return {"code": 200, "data": result, "message": "已保存局部重做任务"}
 
 
 @router.post("/{task_id}/run")

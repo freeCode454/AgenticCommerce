@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { steps } from '@/config/workflow'
+import { taskSteps } from '@/config/workflow'
 import type { Asset, NodeRun, TaskDetail } from '@/types'
 import { assetKind } from '@/utils/assetKind'
 import { archivePath } from '@/utils/archive'
@@ -42,8 +42,9 @@ const panel = ref<HTMLElement>()
 const tabList = ref<HTMLElement>()
 const selection = ref('')
 const copyState = ref('')
-const index = computed(() => Math.max(0, steps.findIndex((item) => item.key === props.selected)))
-const step = computed(() => steps[index.value])
+const steps = computed(() => taskSteps(props.detail.task.config?.revision?.target))
+const index = computed(() => Math.max(0, steps.value.findIndex((item) => item.key === props.selected)))
+const step = computed(() => steps.value[index.value])
 const attempts = computed(() => nodeAttempts(props.nodes, step.value.key, props.detail.compliance_report))
 const active = computed(() => attempts.value.find((a) => a.id === selection.value) || attempts.value[0])
 const events = computed(() => active.value?.events || [])
@@ -173,7 +174,7 @@ function selectAttempt(event: Event) {
   selection.value = select.selectedIndex === 0 ? '' : select.value
 }
 function move(n: number) {
-  const adjacent = steps[index.value + n]
+  const adjacent = steps.value[index.value + n]
   if (adjacent) emit('update:selected', adjacent.key)
 }
 function changeTab(value: Tab, focus = false) {

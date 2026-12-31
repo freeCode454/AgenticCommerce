@@ -39,11 +39,14 @@ NEXT = {
 }
 
 
-def encrypt_snapshot(snapshot: ProviderSnapshot, tenant_id: str, execution_id: str) -> dict[str, Any]:
+def encrypt_snapshot(snapshot: ProviderSnapshot, tenant_id: str, execution_id: str,
+                     *, kinds: tuple[str, ...] | None = None) -> dict[str, Any]:
     if tenant_id != snapshot.tenant_id:
         raise ProviderConfigurationError("任务与模型配置不属于同一工作空间。")
     stored = {}
     for kind, model in DEFAULT_MODELS.items():
+        if kinds is not None and kind not in kinds:
+            continue
         binding = snapshot.get(kind)
         if (not binding or not binding.api_key) and tenant_id != settings.ENV_PROVIDER_TENANT_ID:
             raise ProviderConfigurationError("本企业尚未配置完整的模型服务。")
@@ -142,13 +145,15 @@ async def frozen_provider_scope(kind: str):
 
 
 @asynccontextmanager
-async def workflow_providers(tenant_id: str, task_id: str):
+async def workflow_providers(tenant_id: str, task_id: str, *, kinds: tuple[str, ...] | None = None):
     """Use submission-time credentials even if a member switches models before pickup."""
     context = active_execution.get()
     if context and (tenant_id != context.tenant_id or task_id != context.task_id):
         raise ProviderConfigurationError("任务与模型快照不匹配。")
     stored = await read_snapshot(context) if context else None
     if context is None or stored is None:
+        if kinds is not None:
+            raise ProviderConfigurationError("局部重做缺少提交时的模型配置，已停止执行。")
         # Tasks queued before snapshots were captured at submission used company defaults.
         async with provider_scope(tenant_id) as snapshot:
             await save_provider_snapshot(snapshot)
@@ -156,7 +161,7 @@ async def workflow_providers(tenant_id: str, task_id: str):
         return
     bindings = tuple(
         (kind, decode_binding(context, kind, stored.get(kind)))
-        for kind in ("llm", "image", "video")
+        for kind in (kinds or ("llm", "image", "video"))
     )
     token = active_providers.set(ProviderSnapshot(tenant_id, bindings))
     try:
@@ -203,6 +208,8 @@ async def checkpoint_node(name: str, state: dict, result: dict | None = None) ->
                 else NEXT.get(name)
             )
         )
+        if result is not None and state.get("config", {}).get("revision") and name != "quality_reviewer":
+            execution.next_node = "quality_reviewer"
         execution.next_poll_at = None
         await session.commit()
 

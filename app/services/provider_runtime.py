@@ -171,11 +171,13 @@ def has_key(snapshot: ProviderSnapshot, kind: str) -> bool:
 
 async def check_generation_models(
     db: AsyncSession, tenant_id: str, user_id: str | None = None,
+    *, kinds: tuple[ProviderKind, ...] | None = None,
 ) -> ProviderSnapshot:
     """Select once at submission, including the submitter's overrides."""
-    snapshot = await load_snapshot(db, tenant_id, user_id=user_id)
+    snapshot = await load_snapshot(db, tenant_id, user_id=user_id, kinds=kinds)
     labels = {"llm": "语言", "image": "图片", "video": "视频"}
-    missing = [label for kind, label in labels.items() if not has_key(snapshot, kind)]
+    missing = [label for kind, label in labels.items()
+               if (kinds is None or kind in kinds) and not has_key(snapshot, kind)]
     if missing:
         raise ProviderConfigurationError(
             f"请在模型服务中配置{'、'.join(missing)}模型和密钥，或联系管理员设置企业默认。尚未提交生成任务。"

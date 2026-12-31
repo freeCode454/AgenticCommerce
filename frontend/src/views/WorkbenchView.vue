@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { steps } from '@/config/workflow'
+import { resultTab, revisionLabels, taskSteps } from '@/config/workflow'
 import client from '@/api/client'
 import { useTaskWorkspace } from '@/composables/useTaskWorkspace'
 import { createSubmissionKey } from '@/utils/submissionKey'
@@ -16,6 +16,7 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import PageState from '@/components/ui/PageState.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import NodeDetail from '@/components/workbench/NodeDetail.vue'
+import RevisionDialog from '@/components/workbench/RevisionDialog.vue'
 import { elapsedText, displayStatus, effectiveRecord, nodeAttempts, remoteStatuses, statusText, videoDuration } from '@/utils/nodeTrace'
 import MediaPreview from '@/components/ui/MediaPreview.vue'
 import ReviewResult from '@/components/ui/ReviewResult.vue'
@@ -38,6 +39,9 @@ const {
 const preview = ref<Asset | null>(null)
 const user = useUserStore()
 const canManage = computed(() => user.canManage(detail.value?.task))
+const revision = computed(() => detail.value?.task.config?.revision)
+const steps = computed(() => taskSteps(revision.value?.target))
+const revising = ref(false)
 const tab = ref('copy'),
   drawer = ref(false),
   selected = ref(''),
@@ -46,7 +50,9 @@ const tab = ref('copy'),
 const retryKey = createSubmissionKey()
 watch([taskId, () => route.query.tab], () => {
   preview.value = null
-  tab.value = route.query.tab === 'review' ? 'review' : 'copy'
+  revising.value = false
+  const initial = String(route.query.tab || '')
+  tab.value = ['review', 'images', 'videos'].includes(initial) ? initial : 'copy'
 }, { immediate: true })
 function switchTab(event: KeyboardEvent) {
   const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll('button'))
@@ -73,7 +79,7 @@ const imageAssets = computed(
   ),
   videoAssets = computed(() => detail.value?.assets.filter((asset) => asset.type === 'video') || [])
 const reviewReport = computed(() => detail.value?.compliance_report)
-const stages = computed(() => steps.map((step) => {
+const stages = computed(() => steps.value.map((step) => {
   const attempts = nodeAttempts(nodes.value, step.key, reviewReport.value)
   const events = attempts[0]?.events || []
   const record = effectiveRecord(events)
@@ -175,6 +181,7 @@ function openNode(key: string) {
         <div class="row wrap">
           <StatusBadge :status="detail.task.status" />
           <span class="code-pill">{{ detail.task.sku_code || detail.task.id }}</span>
+          <span v-if="revision" class="tag">局部重做 · {{ revisionLabels[revision.target] }}</span>
           <span class="subtle">创建于 {{ dateText(detail.task.create_time) }}</span>
         </div>
         <div class="row wrap">
@@ -195,17 +202,29 @@ function openNode(key: string) {
           <button v-if="canManage && running" class="btn btn-secondary btn-sm" :disabled="canceling" @click="cancel">
             {{ canceling ? '正在取消…' : '取消任务' }}
           </button>
+          <button v-if="canManage && !running && detail.revision_options?.targets.length" type="button"
+            class="btn btn-primary btn-sm" :disabled="!!error || retrying || refreshing" aria-haspopup="dialog" @click="revising = true">
+            <AppIcon name="spark" :size="16" />局部重做
+          </button>
           <button
-            v-if="canManage && ((['failed', 'canceled'].includes(detail.task.status) && !canRecoverReview) || reviewReport?.human_review?.decision === 'rejected'
+            v-if="canManage && !revision && ((['failed', 'canceled'].includes(detail.task.status) && !canRecoverReview) || reviewReport?.human_review?.decision === 'rejected'
               || (detail.task.status === 'review_required' && !detail.review_media_complete))"
             class="btn btn-secondary btn-sm"
             :disabled="retrying || canceling"
             @click="retry"
           >
             <span v-if="retrying" class="spinner" />
-            重新生成
+            {{ detail.revision_options?.targets.length ? '全部重新生成' : '重新生成' }}
           </button>
         </div>
+      </div>
+      <div v-if="revision" class="notice">
+        <AppIcon name="info" />
+        <span>本次只重做{{ revisionLabels[revision.target] }}并重新审核，其他内容沿用原任务。{{ !running && !detail.copy ? '可返回原任务重新选择。' : '' }}</span>
+        <RouterLink :to="{ path: '/workbench/' + revision.source_task_id, query: { tab } }" class="text-button">查看原任务</RouterLink>
+      </div>
+      <div v-if="canManage && detail.revision_options?.reason" class="notice">
+        <AppIcon name="info" /><span>暂时无法局部重做。{{ detail.revision_options.reason }}</span>
       </div>
       <div v-if="!canManage" class="notice">你可以查看这件商品的进度与成果。如需编辑或审核，请联系企业管理员将你设为负责人。</div>
       <div v-if="detail.task.status === 'canceled'" class="notice">
@@ -235,7 +254,7 @@ function openNode(key: string) {
         <AppIcon name="clock" />
         <span>
           创作仍在执行中，已记录 {{ completed }} / {{ steps.length }}
-          个节点完成状态。图片与视频生成可能需要较长时间。
+          个节点完成状态。{{ revision ? '本次不自动重试。' : '图片与视频生成可能需要较长时间。' }}
         </span>
       </div>
       <section
@@ -328,7 +347,7 @@ function openNode(key: string) {
             <template v-if="tab === 'copy'">
               <template v-if="detail.copy">
                 <div class="row between wrap">
-                  <span class="tag">英文文案</span>
+                  <span class="tag">英文文案{{ revision && resultTab(revision.target) !== 'copy' ? ' · 沿用' : '' }}</span>
                   <button class="text-button" @click="ui.copy(fullCopy(detail.copy))">
                     <AppIcon name="copy" :size="16" />
                     复制文案
@@ -357,8 +376,8 @@ function openNode(key: string) {
               <PageState
                 v-else
                 empty
-                title="文案还在路上"
-                description="文案节点完成并保存后，会显示在这里。"
+                :title="running ? '文案还在路上' : '本次没有生成文案'"
+                :description="running ? '文案节点完成并保存后，会显示在这里。' : '请查看创作流程中的执行记录。'"
                 icon="file"
               />
             </template>
@@ -372,6 +391,8 @@ function openNode(key: string) {
                     <button class="text-button" @click="previewAsset(asset)">
                       {{ assetKind(asset) }}<AppIcon name="external" :size="15" />
                     </button>
+                    <span v-if="asset.meta?.reused_asset_id" class="subtle">沿用</span>
+                    <span v-else-if="revision" class="tag">本次生成</span>
                     <span v-if="asset.is_mock" class="status-badge status-warning">模拟素材</span>
                   </div>
                 </article>
@@ -390,6 +411,7 @@ function openNode(key: string) {
                   <MediaPreview :src="asset.url" type="video" :controls="true" alt="生成视频" />
                   <div class="media-card-body">
                     <h3>商品视频</h3>
+                    <span v-if="asset.meta?.reused_asset_id" class="subtle">沿用</span>
                     <span v-if="asset.is_mock" class="status-badge status-warning">模拟素材</span>
                   </div>
                 </article>
@@ -427,6 +449,7 @@ function openNode(key: string) {
     </template>
   </PageState>
   <AssetPreviewDialog v-if="preview" :selected="preview" @close="preview = null" />
+  <RevisionDialog v-if="detail && canManage" :key="detail.task.id" v-model="revising" :detail="detail" :tab="tab" />
   <NodeDetail v-if="detail" v-model="drawer" v-model:selected="selected"
     :detail="detail" :nodes="nodes" :refreshing="refreshing" :error="error" @refresh="refresh" @preview="previewAsset" />
 </template>

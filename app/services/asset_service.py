@@ -30,6 +30,14 @@ class AssetService(BaseService):
             query = query.where(Asset.sku_id == sku_id)
         if task_id:
             query = query.where(Asset.task_id == task_id)
+        else:
+            # A version references the same immutable file. Count it only once in the library.
+            original = Asset.__table__.alias("original")
+            query = query.where(~select(original.c.id).where(
+                original.c.id == Asset.meta["reused_asset_id"].as_string(),
+                original.c.archive_key == Asset.archive_key, original.c.sku_id == Asset.sku_id,
+                original.c.tenant_id == tenant_id, original.c.is_deleted == 0,
+            ).exists())
         query = query.order_by(Asset.create_time.desc())
 
         items, total = await self.paginate(query, page, page_size)

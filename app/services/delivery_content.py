@@ -58,11 +58,12 @@ async def latest_report(db: AsyncSession, task: Task) -> ComplianceReport | None
     ).order_by(ComplianceReport.create_time.desc(), ComplianceReport.id.desc()).limit(1))).scalar_one_or_none()
 
 
-async def current_media(db: AsyncSession, task: Task) -> list[Asset]:
-    assets = list(await db.scalars(select(Asset).where(
+async def current_media(db: AsyncSession, task: Task, *, lock: bool = False) -> list[Asset]:
+    query = select(Asset).where(
         Asset.task_id == task.id, Asset.tenant_id == task.tenant_id,
         Asset.is_deleted == 0, Asset.execution_id == task.execution_id,
-    ).order_by(Asset.type, Asset.sub_type, Asset.id)))
+    ).order_by(Asset.type, Asset.sub_type, Asset.id)
+    assets = list(await db.scalars(query.with_for_update(read=True) if lock else query))
     if any(asset.generation_round is not None for asset in assets):
         return [asset for asset in assets if asset.generation_round == task.retry_count]
     return assets

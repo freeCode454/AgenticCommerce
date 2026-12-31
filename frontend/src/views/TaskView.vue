@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useCollection } from '@/composables/useCollection'
 import type { Task } from '@/types'
 import { dateText, platformText } from '@/utils/format'
-import { stageName } from '@/config/workflow'
+import { revisionLabels, stageName } from '@/config/workflow'
 import PageHeading from '@/components/ui/PageHeading.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PageState from '@/components/ui/PageState.vue'
@@ -123,7 +123,8 @@ watch(filters, (params, old) => {
               </td>
               <td data-label="平台与内容">
                 <span class="platform-tag">{{ platformText(task.config?.platform) }}</span>
-                <p class="subtle">英文文案 · 图片 · 视频</p>
+                <p v-if="task.config?.revision" class="subtle">局部重做 · {{ revisionLabels[task.config.revision.target] }}</p>
+                <p v-else class="subtle">英文文案 · 图片 · 视频</p>
               </td>
               <td data-label="执行进度">
                 <StatusBadge :status="task.status" />

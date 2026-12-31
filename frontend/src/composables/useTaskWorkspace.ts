@@ -18,6 +18,7 @@ export function useTaskWorkspace(taskId: Ref<string>) {
   const running = computed(() =>
     ['running', 'retrying', 'pending'].includes(detail.value?.task.status || ''),
   )
+  let archivePolls = 0
   let ws: WebSocket | null = null,
     heartbeat: ReturnType<typeof setInterval> | undefined,
     reconnect: ReturnType<typeof setTimeout> | undefined,
@@ -154,6 +155,7 @@ export function useTaskWorkspace(taskId: Ref<string>) {
       controller?.abort()
       ++sequence
       detail.value = null
+      archivePolls = 0
       nodes.value = []
       error.value = ''
       loading.value = true
@@ -165,7 +167,15 @@ export function useTaskWorkspace(taskId: Ref<string>) {
   )
   const poll = setInterval(() => {
     // Poll running jobs even with a healthy socket: another API worker may own the job.
-    if (running.value && !refreshing.value) void refresh()
+    // The archive worker completes separately and sends no task event.
+    if (refreshing.value) return
+    if (running.value) {
+      archivePolls = 0
+      void refresh()
+    } else if (archivePolls < 12 && !error.value && detail.value?.assets.some(asset => asset.archive_status === 'pending')) {
+      archivePolls++
+      void refresh()
+    }
   }, 5000)
   onUnmounted(() => {
     disposed = true

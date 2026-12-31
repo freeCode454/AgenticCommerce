@@ -10,7 +10,7 @@ from app.agent.recorder import record_node_execution
 from app.agent.state import AgentState
 from app.clients.postgres import AsyncSessionLocal
 from app.clients.provider_factory import ProviderFactory
-from app.core.generation import require_visual_plan
+from app.core.generation import GenerationOutputError, require_visual_plan
 from app.core.task_execution import fence_execution
 from app.models.asset import Asset
 from app.prompt.templates import load_prompt_template
@@ -42,15 +42,24 @@ async def image_generator_node(state: AgentState) -> dict:
         ("detail", prompts.detail_image),
     ]
 
+    revision = (state.get("config") or {}).get("revision")
+    if revision:
+        sub_types = [item for item in sub_types if item[0] == revision["target"]]
+        if len(sub_types) != 1:
+            raise GenerationOutputError()
+
     for sub_type, prompt_str in sub_types:
         # 增加延迟避免触发阿里云 DashScope API QPS 限制导致回退到 Mock
         import asyncio
-        await asyncio.sleep(1.5)
+        if not revision:
+            await asyncio.sleep(1.5)
         
         img_res = await image_client.generate_images(prompt=prompt_str, n=1, size="1024*1024")
         urls = img_res.get("urls", [])
         total_cost += img_res.get("cost", 0.0)
         is_mock = img_res.get("is_mock", 1)
+        if revision and (is_mock or not isinstance(urls, list) or len(urls) != 1 or not urls[0]):
+            raise GenerationOutputError()
 
         for u in urls:
             asset_info = {
@@ -104,5 +113,5 @@ async def image_generator_node(state: AgentState) -> dict:
     return {
         "current_step": "image_generator",
         "completed_steps": ["image_generator"],
-        "generated_images": generated_assets,
+        "generated_images": [*(state.get("generated_images") or []), *generated_assets] if revision else generated_assets,
     }

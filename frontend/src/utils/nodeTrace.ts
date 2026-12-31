@@ -1,6 +1,6 @@
 import type { Asset, NodeRun, TaskDetail } from '@/types'
 import { archivePath } from '@/utils/archive'
-import { steps } from '@/config/workflow'
+import { revisionLabels, steps } from '@/config/workflow'
 
 export type Fields = Record<string, unknown>
 export type Attempt = { id: string; name: string; events: NodeRun[] }
@@ -196,6 +196,7 @@ export function modelText(events: NodeRun[], record?: NodeRun) {
 }
 
 const names: Record<string, string> = {
+  revision_target: '重做范围', revision_instruction: '调整要求', previous_copy: '原文案',
   sku_id: '商品 ID', sku_code: '商品编码', sku_name: '商品名称', target_agents: '后续节点',
   config: '任务配置', name: '商品名称', category: '商品类目', code: '商品编码', specs: '规格参数',
   title: '标题', bullets: '五点描述', description: '商品描述', keywords: '关键词', raw_content: '模型原文',
@@ -232,6 +233,8 @@ export function fieldName(key: string) {
   return Object.hasOwn(names, key) ? names[key] : key
 }
 export function displayValue(value: unknown, key: string): string {
+  if (key === 'revision_target' && typeof value === 'string' && Object.hasOwn(revisionLabels, value))
+    return revisionLabels[value as keyof typeof revisionLabels]
   if (value == null || value === '') return '未记录'
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (['is_mock', 'passed'].includes(key) && (value === 0 || value === 1)) return value ? '是' : '否'

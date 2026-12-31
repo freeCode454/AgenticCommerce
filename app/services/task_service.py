@@ -23,6 +23,7 @@ from app.models.task_node_run import TaskNodeRun
 from app.core.provider_context import ProviderSnapshot
 from app.core.node_logs import log_value
 from app.services.base import BaseService
+from app.services.task_revision import revision_options
 from app.services.task_queue import (
     TaskConflictError,
     deduplicate,
@@ -174,6 +175,7 @@ class TaskService(BaseService):
             ],
             "compliance_report": report_data(report_obj) if report_obj else None,
             "review_media_complete": complete_media(task, assets),
+            "revision_options": revision_options(task, execution, sku_obj, copy_obj, assets, report_obj, jobs),
         }
 
     async def get_node_runs(self, tenant_id: str, task_id: str) -> list:
@@ -216,6 +218,8 @@ class TaskService(BaseService):
         task = res.scalar_one_or_none()
         if not task:
             raise ValueError("任务不存在")
+        if (task.config or {}).get("revision"):
+            raise TaskConflictError("局部重做不会覆盖原版本。请在工作台选择重做内容，或返回原任务重试。")
         if request_key is not None:
             if not request_key.strip() or len(request_key) > 128:
                 raise TaskConflictError("Idempotency-Key 必须为 1–128 个字符")

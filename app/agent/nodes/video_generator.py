@@ -40,7 +40,8 @@ async def video_generator_node(state: AgentState) -> dict:
 
     if active_execution.get():
         vid_res = await generate_durable_video(prompt=video_prompt, duration=5, aspect_ratio="16:9",
-            image_url=ref_image_url, round_number=state.get("retry_count", 0))
+            image_url=ref_image_url, round_number=state.get("retry_count", 0),
+            use_archived_frame=bool((state.get("config") or {}).get("revision")))
     else:
         video_client = ProviderFactory.get_video_client("kling")
         vid_res = await video_client.generate_video(

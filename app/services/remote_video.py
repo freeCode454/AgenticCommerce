@@ -1,5 +1,7 @@
 """Persist submission intent and the remote ID before querying an accepted job."""
 
+import asyncio
+import base64
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -18,6 +20,7 @@ from app.core.provider_keys import decrypt_api_key, encrypt_api_key
 from app.core.task_execution import ExecutionContext, ExecutionSupersededError, active_execution, fence_execution
 from app.models.base import generate_uuid32, utc_now
 from app.models.provider_job import ProviderJob
+from app.models.asset import Asset
 from app.models.task_execution import TaskExecution
 from app.services.task_queue import request_hash
 
@@ -52,6 +55,29 @@ async def lock_submission_receipt(session: AsyncSession, context: ExecutionConte
     return True
 
 
+async def archived_first_frame(context: ExecutionContext) -> str:
+    """Read the owned archive only for the initial POST. Never checkpoint a data URL."""
+    from app.services.media_archive import archive_metadata_valid, iter_object
+
+    async with AsyncSessionLocal() as session:
+        await fence_execution(session)
+        asset = await session.scalar(select(Asset).where(
+            Asset.tenant_id == context.tenant_id, Asset.task_id == context.task_id,
+            Asset.execution_id == context.execution_id, Asset.generation_round == 0,
+            Asset.type == "image", Asset.sub_type == "main", Asset.is_deleted == 0, Asset.is_mock == 0,
+        ))
+        if not asset or not asset.archive_key or not archive_metadata_valid(
+            asset.archive_size or 0, asset.archive_content_type, "image"
+        ):
+            raise VideoProviderError("缺少已归档的商品主图，未提交视频。")
+        key, size, mime = asset.archive_key, asset.archive_size, asset.archive_content_type
+    try:
+        data = await asyncio.to_thread(lambda: base64.b64encode(b"".join(iter_object(key, size))).decode("ascii"))
+    except Exception:
+        raise VideoProviderError("无法读取归档主图，请检查素材和存储服务。未提交视频。") from None
+    return f"data:{mime};base64,{data}"
+
+
 async def generate_durable_video(
     client=None,
     *,
@@ -60,6 +86,7 @@ async def generate_durable_video(
     aspect_ratio: str,
     image_url: str | None,
     round_number: int,
+    use_archived_frame: bool = False,
 ) -> dict:
     context = active_execution.get()
     if context is None:
@@ -141,6 +168,8 @@ async def generate_durable_video(
 
     if created:
         try:
+            if use_archived_frame:
+                payload["image_url"] = await archived_first_frame(context)
             submitted = await client.submit_video(**payload)
             from app.clients.wan_video import valid_remote_id
 

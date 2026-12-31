@@ -72,6 +72,9 @@ def starting_input(node: str, state: dict) -> dict:
     reviews = state.get("quality_reports") or []
     retry = state.get("retry_count", 0)
     inputs: dict[str, Any] = {"retry_count": retry}
+    revision = (state.get("config") or {}).get("revision")
+    if revision and node != "quality_reviewer":
+        inputs.update(revision_target=revision["target"], revision_instruction=state.get("revision_instruction", ""))
     if state.get("resume_node") == node:
         inputs["resumed"] = True
     if node in {"orchestrator", "requirement_analyzer", "creative_planner", "visual_designer", "quality_reviewer"}:
@@ -87,7 +90,8 @@ def starting_input(node: str, state: dict) -> dict:
     if node in {"visual_designer", "quality_reviewer"}:
         inputs["copywriting"] = {k: copy[k] for k in ("title", "bullets", "description", "keywords") if k in copy}
     if node == "image_generator":
-        inputs["prompts"] = {k: plan[k] for k in ("main_image", "scene_image", "detail_image") if k in plan}
+        keys = (revision["target"] + "_image",) if revision else ("main_image", "scene_image", "detail_image")
+        inputs["prompts"] = {k: plan[k] for k in keys if k in plan}
     if node == "video_generator":
         inputs.update(prompt=plan.get("video_storyboard"), ref_image=bool(images and images[0].get("url")))
     if node == "quality_reviewer":

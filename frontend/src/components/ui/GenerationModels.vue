@@ -1,16 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useResource } from '@/composables/useResource'
 import { modelTypes, vendors } from '@/config/models'
 import type { EffectiveModel } from '@/types'
 
+const props = defineProps<{ kinds?: string[] }>()
 const { data, error, reload } = useResource<{ effective: EffectiveModel[] }>('/providers/effective')
+const models = computed(() => data.value?.effective?.filter(item => !props.kinds || props.kinds.includes(item.type)) || [])
 </script>
 <template>
-  <details v-if="data?.effective?.length" class="model-details">
-    <summary>本次模型 · {{ data.effective.some(m => m.runtime_status !== 'ready') ? '部分未配置' :
-      data.effective.every(m => m.source === 'workspace') ? '企业默认' :
-      data.effective.every(m => m.source === 'personal') ? '我的模型' : '个人与企业混用' }}</summary>
-    <p v-for="item in data.effective" :key="item.type">
+  <details v-if="models.length" class="model-details">
+    <summary>本次模型 · {{ models.some(m => m.runtime_status !== 'ready') ? '部分未配置' :
+      models.every(m => m.source === 'workspace') ? '企业默认' :
+      models.every(m => m.source === 'personal') ? '我的模型' : '个人与企业混用' }}</summary>
+    <p v-for="item in models" :key="item.type">
       <strong>{{ modelTypes[item.type] }}</strong>
       {{ item.runtime_status === 'ready' ? (item.source === 'personal' ? '个人' : '企业') + ' · ' +
         vendors[item.service || '']?.name + ' / ' + item.model : '请先配置模型和密钥' }}

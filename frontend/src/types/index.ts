@@ -61,11 +61,13 @@ export interface Sku {
   specs?: Record<string, unknown>
   create_time?: string
 }
+export type RevisionTarget = 'copy' | 'title' | 'bullets' | 'description' | 'keywords' | 'main' | 'scene' | 'detail' | 'video'
 export interface GenerationConfig {
   language: string
   platform: string
   media_type: 'both'
   max_retries: number
+  revision?: { source_task_id: string; source_execution_id: string; target: RevisionTarget }
 }
 export interface Task {
   assignee_ids?: string[]
@@ -150,6 +152,12 @@ export interface NodeRun {
   create_time?: string
 }
 export interface TaskDetail {
+  revision_options?: {
+    source_version?: string
+    targets: RevisionTarget[]
+    reason?: string
+    confirm_video_resubmission?: boolean
+  } | null
   review_media_complete?: boolean
   remote_jobs?: {
     id: string

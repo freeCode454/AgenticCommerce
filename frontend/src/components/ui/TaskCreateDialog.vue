@@ -88,7 +88,7 @@ async function submit() {
       <GenerationModels v-if="modelValue" />
       <p class="disabled-option">
         <AppIcon name="lock" :size="17" />
-        当前仅支持 Amazon 完整流程，其他平台及单独生成图片或视频暂未开放。
+        首次生成使用 Amazon 完整流程。素材归档后，可在工作台单独重做文案、图片或视频。
       </p>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     </form>

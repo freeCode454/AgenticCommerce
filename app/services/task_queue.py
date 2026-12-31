@@ -71,6 +71,7 @@ def enqueue(
     user_id: str | None = None,
     request_key: str | None = None,
     providers: ProviderSnapshot | None = None,
+    *, kinds: tuple[str, ...] | None = None,
 ) -> TaskExecution:
     execution = TaskExecution(
         id=generate_uuid32(),
@@ -81,7 +82,7 @@ def enqueue(
         request_key=request_key,
     )
     if providers is not None:
-        execution.provider_snapshot_enc = encrypt_snapshot(providers, task.tenant_id, execution.id)
+        execution.provider_snapshot_enc = encrypt_snapshot(providers, task.tenant_id, execution.id, kinds=kinds)
     task.execution_id = execution.id
     task.status = "pending"
     task.current_node = None

@@ -25,6 +25,7 @@ from app.models.task import Task
 from app.models.task_execution import TaskExecution
 from app.models.tenant import Tenant
 from app.services.task_queue import advisory_key, refresh_batch
+from app.services.task_revision import revision_kinds, revision_node
 from app.services.workflow_checkpoint import (
     mark_unknown_submission,
     recoverable_state,
@@ -43,6 +44,18 @@ async def execute_workflow(
     resume_state: dict | None = None,
 ) -> dict[str, Any]:
     from app.agent.graph import app_workflow
+
+    if config.get("revision"):
+        from app.agent.revision import run_revision
+
+        if (not resume_state or resume_state.get("task_id") != task_id
+                or resume_state.get("tenant_id") != tenant_id or resume_state.get("sku_id") != sku_id
+                or resume_state.get("config") != config):
+            raise ValueError("Missing or mismatched revision state")
+        if resume_state.get("resume_node"):
+            return await run_revision(resume_state)
+        async with workflow_providers(tenant_id, task_id, kinds=revision_kinds(config["revision"]["target"])):
+            return await run_revision(resume_state)
 
     if resume_state is not None:
         if (
@@ -265,7 +278,12 @@ class TaskWorker:
                 and execution.next_poll_at > utc_now()
             ):
                 return None
-            has_started = execution is not None and bool(
+            queued_revision = bool(
+                execution and execution.status == "pending" and execution.started_at is None
+                and (task.config or {}).get("revision") and execution.state_snapshot
+                and not execution.in_flight_node and execution.next_node
+            )
+            has_started = not queued_revision and execution is not None and bool(
                 execution.state_snapshot or execution.started_at
             )
             resume = (
@@ -306,10 +324,15 @@ class TaskWorker:
                 await session.commit()
                 await self.broadcast(tenant_id, task_id)
                 return None
+            if queued_revision:
+                resume = execution.state_snapshot
             execution.status = "running"
             execution.started_at = execution.started_at or utc_now()
             execution.next_poll_at = None
-            task.status, task.current_node = "running", "orchestrator"
+            task.status = "running"
+            task.current_node = (resume or {}).get("resume_node") or (
+                revision_node(task.config["revision"]["target"]) if queued_revision else "orchestrator"
+            )
             await refresh_batch(session, tenant_id, task.batch_id)
             await session.commit()
             return {
